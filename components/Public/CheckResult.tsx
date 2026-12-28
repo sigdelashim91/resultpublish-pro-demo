@@ -12,20 +12,37 @@ import { flushSync } from 'react-dom';
 import { withTransition } from './nav';
 import Stage from './Stage';
 
-// The answer first, large. The full marksheet comes below it.
+// The answer first, large, with subject marks right inside. The full printable marksheet comes immediately below it.
 const Answer = ({ r, garland }: { r: StudentResult; garland: boolean }) => {
-  const marks = Object.entries(r.marks), low = marks.filter(([, m]) => typeof m !== 'number' || m < r.passMarks).map(([name]) => name), passed = r.status === 'PASS';
+  const marks = Object.entries(r.marks).filter(([k, v]) => k !== 'total' && k !== 'rank' && v !== null && v !== undefined && String(v).trim() !== '');
+  const low = marks.filter(([, m]) => typeof m !== 'number' || m < r.passMarks).map(([name]) => name), passed = r.status === 'PASS';
   return (
     <main className="answer">
       <div className="min-w-0">
         <h1 className="title" tabIndex={-1} ref={(el) => el?.focus({ preventScroll: true })}>{r.name || `Roll ${r.roll}`}</h1>
         <p className="lead">Class {r.class}{r.section && ` ${r.section}`}, roll {r.roll}, {r.examType}</p>
+        <button type="button" onClick={() => document.getElementById('marksheet')?.scrollIntoView({ behavior: 'smooth' })} className="btn mt-5 no-print">
+          View full marksheet &amp; PDF ↓
+        </button>
       </div>
       <div className="card score"><div>
         {garland && passed && <Garland />}
         <p className="percent"><span>{r.percentage.toFixed(2)}</span><span>%</span></p>
         <dl><div><dt>Total</dt><dd>{r.totalMarks} of {marks.length * r.fullMarks}</dd></div><div><dt>Position in class</dt><dd>{r.rank} of {r.classTotal}</dd></div>
-          {!passed && <div><dt>Result</dt><dd>Not passed</dd></div>}</dl>
+          <div><dt>Result</dt><dd className={passed ? 'text-green-700' : 'text-red-700'}>{passed ? 'Passed' : 'Not passed'}</dd></div></dl>
+        <ul className="mt-4 pt-3 border-t border-black/15 space-y-1.5 text-sm">
+          {marks.map(([subject, val]) => {
+            const isFail = typeof val !== 'number' || val < r.passMarks;
+            return (
+              <li key={subject} className="flex items-center justify-between gap-3">
+                <span className="truncate">{subject}</span>
+                <span className={`font-semibold tabular-nums shrink-0 ${isFail ? 'text-red-700' : ''}`}>
+                  {typeof val === 'number' ? `${val} / ${r.fullMarks}` : val}
+                </span>
+              </li>
+            );
+          })}
+        </ul>
         {!passed && low.length > 0 && <p className="low">Below pass marks or absent: {low.join(', ')}</p>}
         {passed && <Stamp />}
       </div></div>
@@ -54,7 +71,7 @@ const CheckResult = () => {
         {found.results.length > 1 && <label className="exams">Exam <select value={exam} onChange={(e) => setExam(+e.target.value)}>{found.results.map((r, i) => <option key={r.id} value={i}>{r.examType}</option>)}</select></label>}
         <Answer key={exam} r={found.results[exam]} garland={look === 'hills'} />
       </Stage>
-      <section aria-label="Marksheet" className="paper print-flat"><ResultCard key={exam} result={found.results[exam]} school={found.school} /></section>
+      <section id="marksheet" aria-label="Marksheet" className="paper print-flat"><ResultCard key={exam} result={found.results[exam]} school={found.school} /></section>
       <Footer />
     </div>
   );

@@ -116,7 +116,7 @@ h1[tabindex]:focus { outline: none; }
 .garland { position: absolute; left: -16px; top: -22px; width: calc(100% + 32px); max-width: none; overflow: visible; pointer-events: none; }
 .exams { display: flex; align-items: center; gap: 12px; width: 100%; max-width: 1280px; margin: 0 auto; padding: 16px 48px 0; font-size: 16px; }
 .exams select { height: 44px; padding: 0 12px; border-radius: var(--radius); background: #fff; color: var(--text); border: 1px solid var(--control); }
-.answer { width: 100%; max-width: 1280px; margin: 0 auto; padding: 32px 48px 72px; display: grid; grid-template-columns: minmax(0, 1fr) minmax(320px, 440px); gap: 48px; align-items: center; }
+.answer { width: 100%; max-width: 1280px; margin: 0 auto; padding: 24px 48px 40px; display: grid; grid-template-columns: minmax(0, 1fr) minmax(320px, 440px); gap: 48px; align-items: center; }
 .answer .title { font-size: clamp(36px, 5.4vw, 72px); max-width: 12ch; }
 [data-look=ink] .answer { padding-top: 48px; }
 [data-look=blue] .answer { max-width: none; grid-template-columns: minmax(0, 52fr) minmax(0, 48fr); gap: 0; padding-inline: 0; } [data-look=blue] .answer > :first-child { padding: 0 48px; } [data-look=blue] .answer > :last-child { width: calc(100% - 80px); max-width: 440px; margin: 0 auto; }
@@ -141,7 +141,7 @@ h1[tabindex]:focus { outline: none; }
 .short .hills { height: 36%; }
 @media (min-width: 801px) {
   .short .hills { height: auto; max-height: none; bottom: -5vw; } .short :is(.far-range, .clouds) { display: none; }
-  [data-look=hills] .answer { padding-bottom: clamp(120px, 13vw, 260px); align-items: start; }
+  [data-look=hills] .answer { padding-bottom: clamp(48px, 6vw, 96px); align-items: start; }
 }
 .short .tools svg { position: absolute; bottom: 0; height: auto; } .short .tool:first-child { display: none; }
 .flags { top: -10px; height: 92px; overflow: visible; }
