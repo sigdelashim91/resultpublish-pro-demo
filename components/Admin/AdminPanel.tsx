@@ -13,7 +13,7 @@ import ExcelUpload from './ExcelUpload';
 const loginField = 'w-full h-14 px-4 bg-white border border-gray-500 rounded text-gray-900 placeholder:text-gray-500 outline-none focus:border-gray-900 focus:ring-2 focus:ring-gray-900 transition';
 
 const Login = ({ onDone }: { onDone: () => void }) => {
-  const [f, setF] = useState({ user: '', pass: '', code: '' }), [needCode, setNeedCode] = useState(false), [show, setShow] = useState(false), [error, setError] = useState(''), [busy, setBusy] = useState(false);
+  const [f, setF] = useState({ user: 'demo', pass: 'demo', code: '' }), [needCode, setNeedCode] = useState(false), [show, setShow] = useState(false), [error, setError] = useState(''), [busy, setBusy] = useState(false);
   const set = (k: string) => (e: React.ChangeEvent<HTMLInputElement>) => setF({ ...f, [k]: e.target.value });
   const submit = async (e: React.FormEvent) => {
     e.preventDefault(); setBusy(true); setError('');
@@ -24,7 +24,8 @@ const Login = ({ onDone }: { onDone: () => void }) => {
       <div className="w-full max-w-sm">
         <Link to="/" className="inline-flex items-center gap-2 py-2 mb-3 text-gray-600 hover:text-gray-900"><ArrowLeft strokeWidth={1.5} size={18} /> Home</Link>
         <form onSubmit={submit} className="bg-white border border-gray-300 p-7 rounded space-y-4">
-          <h1 className="text-2xl font-semibold mb-2">Admin login</h1>
+          <h1 className="text-2xl font-semibold mb-1">Admin login</h1>
+          <p className="text-sm text-gray-600">Pre-filled with demo access (<code className="font-mono">demo</code> / <code className="font-mono">demo</code>) — click Login to try all admin features.</p>
           <input aria-label="Username" placeholder="Username" autoComplete="username" autoCapitalize="none" required value={f.user} onChange={set('user')} className={loginField} />
           <div className="relative"><input aria-label="Password" placeholder="Password" type={show ? 'text' : 'password'} autoComplete="current-password" required value={f.pass} onChange={set('pass')} className={`${loginField} pr-14`} /><button type="button" onClick={() => setShow(!show)} aria-label={show ? 'Hide password' : 'Show password'} className="absolute right-1 top-1 h-12 w-12 flex items-center justify-center text-gray-900 hover:text-gray-900">{show ? <EyeOff strokeWidth={1.5} size={18} /> : <Eye strokeWidth={1.5} size={18} />}</button></div>
           {needCode && <div><label htmlFor="code" className="block text-sm text-red-800 mb-2">Three wrong tries. Write your security code too.</label><input id="code" type="password" inputMode="numeric" autoComplete="off" value={f.code} onChange={set('code')} className={`${loginField} text-center tracking-[0.5em]`} /></div>}

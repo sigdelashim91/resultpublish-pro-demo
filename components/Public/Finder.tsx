@@ -7,7 +7,6 @@ import { useMove } from './nav';
 // Finds a school from what is typed. The website never shows the full list.
 const Finder = () => {
   const [text, setText] = useState(''), [found, setFound] = useState<School[]>(), [error, setError] = useState(''), [open, setOpen] = useState(false), [at, setAt] = useState(0), id = useId(), move = useMove(), box = useRef<HTMLInputElement>(null);
-  const [selected, setSelected] = useState<School>();
   const typed = text.trim(), enough = typed.length >= 3;
   useEffect(() => {
     if (!enough) return setFound(undefined);
@@ -16,12 +15,8 @@ const Finder = () => {
   }, [typed, enough]);
   const list = (enough && found) || [], shown = open && list.length > 0;
   const go = (s: School) => {
-    if (!s.directoryOnly) return move(`/school/${s.id}`);
-    setFound([s]);
-    setAt(0);
-    setSelected(s);
-    setText(s.name);
     setOpen(false);
+    return move(`/school/${s.id}`);
   };
   useEffect(() => {
     if (!shown) return;
@@ -42,7 +37,7 @@ const Finder = () => {
     <form className="finder" role="search" onSubmit={(e) => { e.preventDefault(); if (shown && list[at]) go(list[at]); else { setOpen(true); box.current?.focus(); } }} onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setOpen(false); }}>
       <label htmlFor={id} className="field-label">Which school?</label>
       <div className="finder-row">
-        <input ref={box} id={id} className="field" placeholder="School, town or code" role="combobox" aria-expanded={shown} aria-controls={`${id}l`} aria-describedby={`${id}n`} aria-autocomplete="list" aria-activedescendant={shown ? `${id}${at}` : undefined} autoComplete="off" value={text} onChange={(e) => { if (e.target.value.trim() !== typed) setFound(undefined); setAt(0); setError(''); setSelected(undefined); setText(e.target.value); setOpen(true); }} onFocus={() => { setOpen(true); setSelected(undefined); }} onKeyDown={keys} />
+        <input ref={box} id={id} className="field" placeholder="School, town or code" role="combobox" aria-expanded={shown} aria-controls={`${id}l`} aria-describedby={`${id}n`} aria-autocomplete="list" aria-activedescendant={shown ? `${id}${at}` : undefined} autoComplete="off" value={text} onChange={(e) => { if (e.target.value.trim() !== typed) setFound(undefined); setAt(0); setError(''); setText(e.target.value); setOpen(true); }} onFocus={() => setOpen(true)} onKeyDown={keys} />
         <button className="btn btn-big">Find</button>
       </div>
       <div id={`${id}l`} role="listbox" aria-label="Schools" className="found" style={{ position: 'relative', top: 0, marginTop: 4, maxHeight: 'min(45vh, 360px)', overflowY: 'auto' }} hidden={!shown}>
@@ -52,9 +47,7 @@ const Finder = () => {
               {s.directoryOnly && <> · Directory only {s.directoryId?.match(/^\d+$/) && <>· {s.directoryId}</>}</>}</small></span>
           </span></div>)}
       </div>
-      <p id={`${id}n`} role="status" className="finder-note">{!open && selected
-        ? <>{selected.name} · {placeOf(selected)}. Results are unavailable here. Please check with the school. <button type="button" className="underline" onClick={() => { setSelected(undefined); setText(''); box.current?.focus(); }}>Search again</button></>
-        : note}</p>
+      <p id={`${id}n`} role="status" className="finder-note">{note}</p>
     </form>
   );
 };

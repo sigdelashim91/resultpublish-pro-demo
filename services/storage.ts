@@ -283,9 +283,31 @@ export const storageService = {
   getSchool: async (id: string): Promise<School> => {
     const state = loadState();
     const found = state.schools.find((s) => s.id === id);
-    if (!found) throw new ApiError('School not found.', 404);
-    known.set(id, found);
-    return found;
+    if (found) {
+      const students = state.results.filter((r) => r.schoolId === found.id).length;
+      const withCount = { ...found, students };
+      known.set(id, withCount);
+      return withCount;
+    }
+    if (id.startsWith('listing-')) {
+      const entry = byCode.get(id.slice('listing-'.length));
+      if (entry) {
+        const listing: School = {
+          ...brief(entry),
+          id,
+          directoryId: entry.directoryId,
+          directoryOnly: true,
+          classes: [],
+          sections: {},
+          optionalSubjects: {},
+          examTypes: [],
+          students: 0,
+        };
+        known.set(id, listing);
+        return listing;
+      }
+    }
+    throw new ApiError('School not found.', 404);
   },
 
   getLook: async (): Promise<{ look: Look; social: Social }> => {

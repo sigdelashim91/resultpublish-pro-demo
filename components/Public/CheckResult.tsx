@@ -60,6 +60,7 @@ const CheckResult = () => {
   );
 
   if (!school) return <div className="wait">{error || 'Loading…'}</div>;
+  const noResults = Boolean(school.directoryOnly || !school.classes.length || school.students === 0);
   const sections = school.sections[f.class] || [];
   return (
     <div className="page" key="form">
@@ -71,11 +72,26 @@ const CheckResult = () => {
             <p className="lead">{[school.address, school.district].filter(Boolean).join(', ')}{school.tagline && <><br />{school.tagline}</>}</p>
             {school.bgImageUrl && <img src={school.bgImageUrl} alt={`${school.name}`} className="school-photo" />}
           </div>
+          {noResults ? (
+            <div className="card space-y-5" role="alert">
+              <div className="rounded-lg border border-red-300 bg-red-50 p-5 text-red-900 space-y-2">
+                <div className="flex items-start gap-3">
+                  <AlertTriangle size={22} strokeWidth={1.75} className="shrink-0 mt-0.5 text-red-700" />
+                  <div className="space-y-1">
+                    <h2 className="text-lg font-semibold text-red-900">Results not published yet</h2>
+                    <p className="text-sm leading-6 text-red-800">
+                      {school.name} has not published any exam results here yet. Please check back later or contact the school office directly.
+                    </p>
+                  </div>
+                </div>
+              </div>
+              <button type="button" onClick={() => navigate('/')} className="btn btn-big w-full">Choose another school</button>
+            </div>
+          ) : (
           <form onSubmit={submit} className="card space-y-5">
             <fieldset>
               <legend className="field-label">Class</legend>
-              {school.classes.length ? <div className="picks thin-scroll">{school.classes.map((c) => <label key={c} className="pick"><input type="radio" name="class" value={c} checked={f.class === c} onChange={() => setF({ ...f, class: c, section: '' })} /><span>{c}</span></label>)}</div>
-                : <p className="muted">Results are coming soon for this school</p>}
+              <div className="picks thin-scroll">{school.classes.map((c) => <label key={c} className="pick"><input type="radio" name="class" value={c} checked={f.class === c} onChange={() => setF({ ...f, class: c, section: '' })} /><span>{c}</span></label>)}</div>
             </fieldset>
             {sections.length > 0 && <div><label className="field-label" htmlFor="section">Section (optional)</label><select id="section" className="field" value={f.section} onChange={(e) => setF({ ...f, section: e.target.value })}><option value="">Choose section</option>{sections.map((s) => <option key={s}>{s}</option>)}</select></div>}
             <div><label className="field-label" htmlFor="roll">Roll number</label><input id="roll" type="text" inputMode="numeric" pattern="[1-9][0-9]*" title="Roll number starts from 1" required placeholder="101" autoComplete="off" className="field tabular-nums" value={f.roll} onChange={(e) => setF({ ...f, roll: e.target.value.replace(/\D/g, '').replace(/^0+/, '') })} /></div>
@@ -83,6 +99,7 @@ const CheckResult = () => {
             {error && <p role="alert" className="problem"><AlertTriangle size={18} strokeWidth={1.5} className="shrink-0 mt-0.5" />{error}</p>}
             <button disabled={busy} className="btn btn-big w-full">{busy ? 'Checking…' : 'See result'}</button>
           </form>
+          )}
         </main>
       </Stage>
       <Footer />
