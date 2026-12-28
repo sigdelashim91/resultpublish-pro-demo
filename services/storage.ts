@@ -1,0 +1,516 @@
+import { AdminData, AuditLog, DirectorySchool, Look, School, Social, StudentResult, Suggestion } from '../types';
+import nawalpurRaw from '../shared/nawalpur.json';
+import { normalizeSchool, schoolMatches } from '../shared/schoolSearch.js';
+import { normalizeClass, normalizeDob, normalizeSection, rollKey, sortClasses } from '../shared/normalize.js';
+import { sameDay } from '../shared/bsDate.js';
+
+const TOKEN = 'rp_demo_token';
+const STORE_KEY = 'rp_demo_state_v1';
+
+export const session = {
+  get: () => sessionStorage.getItem(TOKEN),
+  set: (t: string) => sessionStorage.setItem(TOKEN, t),
+  clear: () => sessionStorage.removeItem(TOKEN),
+};
+
+export class ApiError extends Error {
+  constructor(message: string, public status: number, public needCode = false) {
+    super(message);
+  }
+}
+
+export interface UploadRow {
+  name: string;
+  roll: string;
+  class: string;
+  section: string;
+  dob: string;
+  marks: Record<string, number | string>;
+}
+export interface Upload {
+  schoolId: string;
+  exam: string;
+  full: number;
+  pass: number;
+  rows: UploadRow[];
+}
+
+interface StoredResult {
+  schoolId: string;
+  class: string;
+  rollKey: string;
+  section: string;
+  exam: string;
+  roll: string;
+  name: string;
+  dob: string;
+  marks: Record<string, number | string>;
+  full: number;
+  pass: number;
+  total: number;
+  percentage: number;
+  passed: number;
+  uploaded: number;
+}
+
+interface DemoState {
+  schools: School[];
+  results: StoredResult[];
+  logs: AuditLog[];
+  suggestions: Suggestion[];
+  look: Look;
+  social: Social;
+}
+
+const VERIFIED_LOGOS: Record<string, string> = {
+  '480010014': './school-logos/480010014.jpg',
+};
+
+const directory: DirectorySchool[] = (nawalpurRaw as Array<{ id: string; name: string; town: string; address: string; source: string }>).map(
+  ({ id, name, town, address, source }) => ({
+    directoryId: id,
+    name,
+    town,
+    address,
+    district: 'Nawalpur',
+    source,
+    logoUrl: VERIFIED_LOGOS[id],
+  }),
+);
+const byCode = new Map(directory.map((s) => [s.directoryId, s]));
+
+const nameKey = (s: { name: string }) => normalizeSchool(s.name).replace(/^shree /, '');
+const uniqueDir = new Map<string, DirectorySchool | null>();
+for (const row of directory) {
+  const key = nameKey(row);
+  uniqueDir.set(key, uniqueDir.has(key) ? null : row);
+}
+
+function entryFor(s: School): DirectorySchool | undefined {
+  if (s.directoryId) return byCode.get(s.directoryId);
+  if (/^(nawalparasi|नवलपरासी)$/i.test((s.district || '').trim())) return undefined;
+  if (!/^(nawalpur|east nawalpur|nawalpur east|nawalpur susta east)$/.test(normalizeSchool(s.district || ''))) return undefined;
+  return uniqueDir.get(nameKey(s)) || undefined;
+}
+
+function grade(marks: Record<string, number | string>, full: number, pass: number) {
+  let total = 0;
+  let n = 0;
+  let failed = false;
+  for (const m of Object.values(marks)) {
+    n++;
+    if (typeof m === 'number') {
+      total += m;
+      if (m < pass) failed = true;
+    } else {
+      failed = true;
+    }
+  }
+  return {
+    total: Math.round(total * 100) / 100,
+    percentage: n ? Math.min(100, Math.round((total / (n * full)) * 10000) / 100) : 0,
+    passed: failed ? 0 : 1,
+  };
+}
+
+const SAMPLE_ROWS: UploadRow[] = [
+  { roll: '1', name: 'Sample Student One', class: '10', section: 'A', dob: '2067-04-12', marks: { English: 88, Nepali: 81, Mathematics: 95, Science: 90, 'Social Studies': 84, Computer: 92 } },
+  { roll: '2', name: 'Sample Student Two', class: '10', section: 'A', dob: '2067-08-03', marks: { English: 72, Nepali: 78, Mathematics: 65, Science: 70, 'Social Studies': 74, Computer: 80 } },
+  { roll: '3', name: 'Sample Student Three', class: '10', section: 'A', dob: '2066-11-20', marks: { English: 54, Nepali: 61, Mathematics: 28, Science: 47, 'Social Studies': 58, Computer: 63 } },
+  { roll: '4', name: 'Sample Student Four', class: '10', section: 'B', dob: '2067-01-15', marks: { English: 66, Nepali: 'ABS', Mathematics: 59, Science: 62, 'Social Studies': 70, Computer: 75 } },
+  { roll: '5', name: 'Sample Student Five', class: '10', section: 'B', dob: '2011-02-10', marks: { English: 91, Nepali: 85, Mathematics: 89, Science: 94, 'Social Studies': 88, Computer: 96 } },
+  { roll: '1', name: 'Sample Student Six', class: '9', section: 'A', dob: '2068-05-09', marks: { English: 77, Nepali: 82, Mathematics: 71, Science: 69, 'Social Studies': 80 } },
+];
+
+function makeStoredResults(schoolId: string, exam: string, rows: UploadRow[], now: number): StoredResult[] {
+  return rows.map((r) => {
+    const cls = normalizeClass(r.class);
+    const sec = normalizeSection(r.section) || cls.section.slice(0, 10);
+    const g = grade(r.marks, 100, 35);
+    return {
+      schoolId,
+      class: cls.name,
+      rollKey: rollKey(r.roll),
+      section: sec,
+      exam,
+      roll: r.roll,
+      name: r.name,
+      dob: normalizeDob(r.dob),
+      marks: r.marks,
+      full: 100,
+      pass: 35,
+      total: g.total,
+      percentage: g.percentage,
+      passed: g.passed,
+      uploaded: now,
+    };
+  });
+}
+
+function seedState(): DemoState {
+  const now = Date.now();
+  const nawalpurEntry = byCode.get('480010014');
+  const schools: School[] = [
+    {
+      id: 'nawalpur-academy-demo',
+      directoryId: '480010014',
+      name: nawalpurEntry?.name || 'Nawalpur Academy',
+      district: 'Nawalpur',
+      address: nawalpurEntry?.address || 'Kawasoti-2, Nawalpur',
+      phone: '',
+      email: '',
+      tagline: 'Demo preview with sample exam results',
+      logoUrl: './school-logos/480010014.jpg',
+      themeColor: '#1d4ed8',
+      marksheetTemplate: 'CLASSIC',
+      classes: ['9', '10'],
+      sections: { '9': ['A'], '10': ['A', 'B'] },
+      optionalSubjects: {},
+      examTypes: ['First Term', 'Final Examination'],
+      created: now,
+    },
+    {
+      id: 'sample-test-school',
+      name: 'Sample Test School',
+      district: 'Kaski',
+      address: 'Example Road, Pokhara',
+      phone: '',
+      email: '',
+      tagline: 'Made-up data for testing',
+      themeColor: '#2563eb',
+      marksheetTemplate: 'CLASSIC',
+      classes: ['9', '10'],
+      sections: { '9': ['A'], '10': ['A', 'B'] },
+      optionalSubjects: {},
+      examTypes: ['First Term', 'Second Term'],
+      created: now - 1000,
+    },
+  ];
+  const results: StoredResult[] = [
+    ...makeStoredResults('nawalpur-academy-demo', 'First Term', SAMPLE_ROWS, now),
+    ...makeStoredResults('sample-test-school', 'First Term', SAMPLE_ROWS, now - 1000),
+    ...makeStoredResults('sample-test-school', 'Second Term', SAMPLE_ROWS, now - 500),
+  ];
+  return {
+    schools,
+    results,
+    logs: [
+      { id: 1, action: 'Demo ready', details: 'Loaded Nawalpur Academy & Sample Test School (browser demo)', timestamp: now, type: 'success' },
+    ],
+    suggestions: [],
+    look: 'hills',
+    social: {},
+  };
+}
+
+function loadState(): DemoState {
+  try {
+    const raw = localStorage.getItem(STORE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as DemoState;
+      if (Array.isArray(parsed.schools) && Array.isArray(parsed.results)) return parsed;
+    }
+  } catch { /* ignore storage errors */ }
+  const initial = seedState();
+  saveState(initial);
+  return initial;
+}
+
+function saveState(state: DemoState) {
+  try {
+    localStorage.setItem(STORE_KEY, JSON.stringify(state));
+  } catch { /* ignore quota errors */ }
+}
+
+const brief = (s: Partial<School> & { id?: string; name: string; district: string; address: string }) => ({
+  id: s.id || '',
+  name: s.name,
+  district: s.district,
+  address: s.address,
+  phone: s.phone || '',
+  email: s.email || '',
+  logoUrl: s.logoUrl,
+  themeColor: s.themeColor || '#2563eb',
+  marksheetTemplate: (s.marksheetTemplate || 'CLASSIC') as School['marksheetTemplate'],
+  classes: s.classes || [],
+  sections: s.sections || {},
+  optionalSubjects: s.optionalSubjects || {},
+  examTypes: s.examTypes || [],
+  directoryId: s.directoryId,
+});
+
+const clean = (v: unknown, max = 200) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
+
+const known = new Map<string, School>();
+
+export const storageService = {
+  directory: async (): Promise<DirectorySchool[]> => directory,
+
+  searchSchools: async (q: string): Promise<School[]> => {
+    const state = loadState();
+    const linked = new Set<string>();
+    const explicit = new Set(state.schools.map((s) => s.directoryId).filter(Boolean) as string[]);
+    const live = state.schools.map((s) => {
+      const entry = entryFor(s);
+      if (!entry || (!s.directoryId && explicit.has(entry.directoryId))) return s;
+      linked.add(entry.directoryId);
+      return { ...s, directoryId: entry.directoryId, alias: entry.name + ' ' + entry.address, logoUrl: s.logoUrl || entry.logoUrl };
+    });
+    const nq = normalizeSchool(q || '');
+    const rank = (s: { name: string; directoryId?: string }) => {
+      const n = normalizeSchool(s.name);
+      return n === nq || s.directoryId === nq ? 2 : n.startsWith(nq) ? 1 : 0;
+    };
+    const sort = (a: { name: string; directoryId?: string }, b: { name: string; directoryId?: string }) =>
+      rank(b) - rank(a) || a.name.localeCompare(b.name);
+    const matches = (schoolMatches(live, q || '') as School[]).sort(sort).slice(0, 8).map((s) => brief(s));
+    if (matches.length === 8) return matches;
+    const extra = (schoolMatches(directory, q || '') as DirectorySchool[])
+      .filter((s) => !linked.has(s.directoryId))
+      .sort(sort)
+      .slice(0, 8 - matches.length)
+      .map((s) => ({
+        ...brief(s),
+        id: 'listing-' + s.directoryId,
+        directoryOnly: true,
+        directoryId: s.directoryId,
+      }));
+    return matches.concat(extra);
+  },
+
+  knownSchool: (id: string) => known.get(id),
+
+  getSchool: async (id: string): Promise<School> => {
+    const state = loadState();
+    const found = state.schools.find((s) => s.id === id);
+    if (!found) throw new ApiError('School not found.', 404);
+    known.set(id, found);
+    return found;
+  },
+
+  getLook: async (): Promise<{ look: Look; social: Social }> => {
+    const state = loadState();
+    return { look: state.look, social: state.social };
+  },
+
+  saveSocial: async (social: Social): Promise<{ look: Look; social: Social }> => {
+    const state = loadState();
+    state.social = social;
+    saveState(state);
+    return { look: state.look, social: state.social };
+  },
+
+  saveLook: async (look: Look): Promise<{ look: Look }> => {
+    const state = loadState();
+    state.look = look;
+    saveState(state);
+    return { look };
+  },
+
+  findResult: async (q: { schoolId: string; class: string; section: string; roll: string; dob: string }): Promise<{ school: School; results: StudentResult[] }> => {
+    const state = loadState();
+    const cls = normalizeClass(q.class).name;
+    const key = rollKey(q.roll);
+    const section = normalizeSection(q.section);
+    const dob = normalizeDob(q.dob);
+    if (!cls || !key) throw new ApiError('Please choose the class and write the roll number.', 400);
+    if (!dob) throw new ApiError('Please write the date of birth as year-month-day, for example 2067-04-12.', 400);
+    const school = state.schools.find((s) => s.id === q.schoolId);
+    if (!school) throw new ApiError('School not found.', 404);
+    const days = sameDay(dob);
+    const rows = state.results
+      .filter((r) => r.schoolId === school.id && r.class === cls && r.rollKey === key && days.includes(r.dob))
+      .filter((r) => !section || !r.section || r.section === section)
+      .sort((a, b) => b.uploaded - a.uploaded);
+
+    if (!rows.length) {
+      const inClass = state.results
+        .filter((r) => r.schoolId === school.id && r.class === cls && r.rollKey === key)
+        .filter((r) => !section || !r.section || r.section === section);
+      const hasClass = state.results.some((r) => r.schoolId === school.id && r.class === cls);
+      const where = `${/^\d/.test(cls) ? `class ${cls}` : cls}${section ? ` section ${section}` : ''}`;
+      throw new ApiError(
+        inClass.length
+          ? 'The date of birth does not match the school record. Please check the year, month and day.'
+          : hasClass
+            ? `Roll number ${clean(q.roll, 20)} was not found in ${where}. Please check the roll number${section ? ' and section' : ''}.`
+            : `The result of ${where} is not published yet.`,
+        404,
+      );
+    }
+
+    if (new Set(rows.map((r) => r.section)).size > 1) {
+      throw new ApiError('More than one student matches. Please choose the section too.', 409);
+    }
+
+    return {
+      school,
+      results: rows.map((r) => {
+        const sameExam = state.results.filter((x) => x.schoolId === school.id && x.exam === r.exam && x.class === r.class);
+        const better = sameExam.filter((x) => x.passed > r.passed || (x.passed === r.passed && x.percentage > r.percentage)).length;
+        return {
+          id: r.exam,
+          schoolId: school.id,
+          examType: r.exam,
+          name: r.name,
+          roll: r.roll,
+          class: r.class,
+          section: r.section,
+          dob,
+          marks: r.marks,
+          fullMarks: r.full,
+          passMarks: r.pass,
+          totalMarks: r.total,
+          percentage: r.percentage,
+          status: r.passed ? 'PASS' : 'FAIL',
+          uploadedAt: r.uploaded,
+          rank: 1 + better,
+          classTotal: sameExam.length,
+        };
+      }),
+    };
+  },
+
+  sendSuggestion: async (message: string) => {
+    const text = clean(message, 1000);
+    if (!text) throw new ApiError('Please write something first.', 400);
+    const state = loadState();
+    state.suggestions.unshift({ id: Date.now(), message: text, timestamp: Date.now() });
+    saveState(state);
+    return { ok: true };
+  },
+
+  login: async (user: string, pass: string, _code: string) => {
+    if (!user.trim() || !pass.trim()) throw new ApiError('Enter any username and password for the demo.', 400);
+    session.set('demo-session');
+  },
+
+  needsSetup: async () => ({ needed: false }),
+
+  setup: async (_f: { key: string; user: string; pass: string; code: string }) => {
+    session.set('demo-session');
+  },
+
+  logout: async () => {
+    session.clear();
+  },
+
+  getAdmin: async (): Promise<AdminData> => {
+    const state = loadState();
+    const schools = state.schools.map((s) => {
+      const mine = state.results.filter((r) => r.schoolId === s.id);
+      return {
+        ...s,
+        students: mine.length,
+        lastUpload: mine.reduce((m, r) => Math.max(m, r.uploaded), 0),
+      };
+    });
+    const examMap = new Map<string, { schoolId: string; exam: string; students: number; passed: number; at: number }>();
+    for (const r of state.results) {
+      const key = `${r.schoolId}::${r.exam}`;
+      const cur = examMap.get(key) || { schoolId: r.schoolId, exam: r.exam, students: 0, passed: 0, at: 0 };
+      cur.students++;
+      cur.passed += r.passed;
+      cur.at = Math.max(cur.at, r.uploaded);
+      examMap.set(key, cur);
+    }
+    return {
+      schools,
+      exams: [...examMap.values()].sort((a, b) => b.at - a.at),
+      logs: state.logs.slice(0, 50),
+      suggestions: state.suggestions.slice(0, 200),
+    };
+  },
+
+  saveSchool: async (s: School): Promise<School> => {
+    const state = loadState();
+    const idx = state.schools.findIndex((x) => x.id === s.id);
+    const saved: School = {
+      ...s,
+      classes: sortClasses([...new Set((s.classes || []).map((c) => clean(c, 20)).filter(Boolean))]),
+      created: idx >= 0 ? state.schools[idx].created : Date.now(),
+    };
+    if (idx >= 0) state.schools[idx] = saved;
+    else state.schools.unshift(saved);
+    state.logs.unshift({ id: Date.now(), action: idx >= 0 ? 'School updated' : 'School added', details: saved.name, timestamp: Date.now(), type: 'success' });
+    saveState(state);
+    known.set(saved.id, saved);
+    return saved;
+  },
+
+  deleteSchool: async (id: string) => {
+    const state = loadState();
+    const found = state.schools.find((s) => s.id === id);
+    state.schools = state.schools.filter((s) => s.id !== id);
+    state.results = state.results.filter((r) => r.schoolId !== id);
+    if (found) state.logs.unshift({ id: Date.now(), action: 'School removed', details: found.name, timestamp: Date.now(), type: 'warning' });
+    saveState(state);
+    known.delete(id);
+    return { ok: true };
+  },
+
+  deleteExam: async (schoolId: string, exam: string) => {
+    const state = loadState();
+    state.results = state.results.filter((r) => !(r.schoolId === schoolId && r.exam === exam));
+    state.logs.unshift({ id: Date.now(), action: 'Exam removed', details: exam, timestamp: Date.now(), type: 'warning' });
+    saveState(state);
+    return { ok: true };
+  },
+
+  saveResults: async ({ schoolId, exam, full, pass, rows }: Upload, onProgress?: (share: number) => void) => {
+    const state = loadState();
+    const school = state.schools.find((s) => s.id === schoolId);
+    if (!school) throw new ApiError('School not found.', 404);
+    const now = Date.now();
+    const foundClasses: Record<string, Set<string>> = {};
+    const newRecords: StoredResult[] = [];
+    for (const r of rows) {
+      const cls = normalizeClass(r.class);
+      const sec = normalizeSection(r.section) || cls.section.slice(0, 10);
+      const key = rollKey(r.roll);
+      if (!cls.name || !key) continue;
+      const marks = Object.fromEntries(
+        Object.entries(r.marks || {}).map(([k, v]) => [clean(k, 60), typeof v === 'number' && Number.isFinite(v) ? v : v === 'F' ? 'F' : 'ABS']),
+      );
+      const g = grade(marks, full, pass);
+      newRecords.push({
+        schoolId,
+        class: cls.name,
+        rollKey: key,
+        section: sec,
+        exam,
+        roll: clean(r.roll, 30),
+        name: clean(r.name, 120),
+        dob: normalizeDob(r.dob),
+        marks,
+        full,
+        pass,
+        total: g.total,
+        percentage: g.percentage,
+        passed: g.passed,
+        uploaded: now,
+      });
+      (foundClasses[cls.name] ??= new Set()).add(sec);
+    }
+    const map = new Map(state.results.map((r) => [`${r.schoolId}|${r.class}|${r.rollKey}|${r.section}|${r.exam}`, r]));
+    for (const rec of newRecords) map.set(`${rec.schoolId}|${rec.class}|${rec.rollKey}|${rec.section}|${rec.exam}`, rec);
+    state.results = [...map.values()];
+
+    for (const [c, set] of Object.entries(foundClasses)) {
+      if (!school.classes.includes(c)) school.classes.push(c);
+      const names = [...new Set([...(school.sections[c] || []), ...set])].filter(Boolean).sort();
+      if (names.length) school.sections[c] = names;
+    }
+    school.classes = sortClasses(school.classes);
+    if (!school.examTypes.includes(exam)) school.examTypes.push(exam);
+    state.logs.unshift({ id: Date.now(), action: 'Results uploaded', details: `${school.name}, ${exam}: ${newRecords.length} student results`, timestamp: now, type: 'success' });
+    saveState(state);
+    onProgress?.(1);
+  },
+
+  saveExcel: async (_school: string, _exam: string, _file: File) => ({ ok: true }),
+};
+
+export async function moveOldData(_existing: School[]) {
+  return 0;
+}

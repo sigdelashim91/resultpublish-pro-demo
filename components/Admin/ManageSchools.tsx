@@ -1,0 +1,107 @@
+import DirectoryPicker from './DirectoryPicker';
+import React, { useState } from 'react';
+import { AlertTriangle, ArrowLeft, Check, Edit, Plus, Trash2, UploadCloud, X } from '../icons';
+import { AdminData, School } from '../../types';
+import { preparePicture } from '../../services/image';
+import { storageService } from '../../services/storage';
+import { CLASSES, parseSections } from '../../shared/normalize.js';
+import { Logo } from '../Public/Logo';
+import { ExcelPicker, Picked, problemWith, sendResults } from './ExcelUpload';
+import { Confirm, input, label, ListInput } from './ui';
+
+const blank = (): School => ({ id: crypto.randomUUID?.() ?? `s${Date.now()}${Math.random().toString(36).slice(2)}`, name: '', district: '', address: '', phone: '', email: '', tagline: '', themeColor: '#2563eb', marksheetTemplate: 'CLASSIC', classes: [], sections: {}, optionalSubjects: {}, examTypes: ['First Term', 'Second Term', 'Final Examination'] });
+const words = (t: string) => [...new Set(t.split(',').map((x) => x.trim()).filter(Boolean))];
+const panel = 'border-t border-gray-300 pt-6 pb-4';
+
+const Picture = ({ field, name, hint, value, onChange, wide }: { field: string; name: string; hint: string; value?: string; onChange: (v?: string) => void; wide?: boolean }) => {
+  const [busy, setBusy] = useState(false), [error, setError] = useState('');
+  const choose = async (file?: File) => { if (!file) return; setBusy(true); setError(''); try { onChange(await preparePicture(file, field)); } catch (e) { setError((e as Error).message); } setBusy(false); };
+  return (
+    <div className="min-w-0">
+      <p className={label}>{name} <span className="text-gray-500 font-normal">(optional)</span></p>
+      <div className="relative">
+        <label className="flex flex-col items-center justify-center h-32 rounded border-2 border-dashed border-gray-500 hover:bg-gray-50 cursor-pointer overflow-hidden focus-within:ring-2 focus-within:ring-gray-900 text-center text-sm text-gray-600">
+          <input type="file" accept="image/png,image/jpeg,image/webp" className="sr-only" aria-label={name} onChange={(e) => { choose(e.target.files?.[0]); e.target.value = ''; }} />
+          {value ? <span className="w-full h-full bg-white p-2 flex items-center justify-center"><img src={value} alt={`${name} preview`} className={`max-h-full max-w-full object-contain ${wide ? 'rounded' : ''}`} /></span> : <><UploadCloud strokeWidth={1.5} size={18} className="mb-1" />{busy ? 'Please wait…' : 'Upload'}</>}
+        </label>
+        {value && <button type="button" onClick={() => onChange(undefined)} aria-label={`Remove ${name}`} className="absolute top-1.5 right-1.5 w-9 h-9 rounded-full bg-red-700 hover:bg-red-800 text-white text-gray-900 flex items-center justify-center shadow"><X strokeWidth={1.5} size={16} /></button>}
+      </div>
+      <p className={`text-xs mt-1.5 ${error ? 'text-red-800' : 'text-gray-500'}`} role={error ? 'alert' : undefined}>{error || hint}</p>
+    </div>
+  );
+};
+
+const SchoolForm = ({ start, saved, isNew, onDone }: { saved: School[]; start: School; isNew: boolean; onDone: (saved?: string) => void }) => {
+  const [s, setS] = useState(start), [excel, setExcel] = useState<Picked | null>(null), [error, setError] = useState(''), [busy, setBusy] = useState('');
+  const set = (part: Partial<School>) => setS((x) => ({ ...x, ...part }));
+  const text = (k: 'name' | 'district' | 'address' | 'phone' | 'email' | 'tagline', name: string, placeholder: string, rest = {}) => <div><label className={label} htmlFor={k}>{name}</label><input id={k} className={input} placeholder={placeholder} value={s[k] || ''} onChange={(e) => set({ [k]: e.target.value })} {...rest} /></div>;
+  const allOn = CLASSES.every((c) => s.classes.includes(c)), order = [...CLASSES, ...s.classes.filter((c) => !CLASSES.includes(c))];
+  const toggle = (c: string) => set({ classes: order.filter((x) => (x === c ? !s.classes.includes(c) : s.classes.includes(x))) });
+  const save = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const problem = problemWith(excel); if (problem) return setError(problem);
+    setError(''); setBusy('Saving school…');
+    try {
+      await storageService.saveSchool(s);
+      if (excel) await sendResults(s.id, excel, (n) => setBusy(`Saving results ${Math.round(n * 100)}%`));
+      onDone(`${s.name} saved${excel ? ` with ${excel.data.rows.length.toLocaleString('en-IN')} student results` : ''}.`);
+    } catch (err) { setError((err as Error).message); setBusy(''); }
+  };
+  return (
+    <form onSubmit={save} className="space-y-5 pb-8">
+      <button type="button" onClick={() => onDone()} className="flex items-center gap-2 py-2 text-gray-600 hover:text-gray-900"><ArrowLeft strokeWidth={1.5} size={18} /> All schools</button>
+      <section className={panel}>
+        <h2 className="text-lg font-semibold mb-4">{isNew ? 'Add school' : 'Edit school'}</h2>
+        <DirectoryPicker school={s} saved={saved} isNew={isNew} set={set} />
+        <div className="grid sm:grid-cols-2 gap-4">
+          {text('name', 'School name', 'e.g. Himalaya Secondary School', { required: true })}{text('district', 'District', 'e.g. Kaski', { required: true })}{text('address', 'Address', 'e.g. Lakeside, Pokhara')}{text('phone', 'Phone', 'e.g. 061-4XXXXX', { inputMode: 'tel' })}{text('email', 'Email', 'info@school.edu.np', { type: 'email' })}{text('tagline', 'Motto', 'e.g. Excellence in Education')}
+          <div><label className={label} htmlFor="tpl">Marksheet design</label><select id="tpl" className={input} value={s.marksheetTemplate} onChange={(e) => set({ marksheetTemplate: e.target.value as School['marksheetTemplate'] })}><option value="CLASSIC" className="text-gray-900">Classic</option><option value="MODERN" className="text-gray-900">Modern</option><option value="FORMAL" className="text-gray-900">Formal border</option><option value="CUSTOM" className="text-gray-900">Own background</option></select></div>
+          <div><label className={label} htmlFor="color">Theme color</label><input id="color" type="color" className="w-full h-11 p-1 bg-white border border-gray-500 rounded cursor-pointer" value={s.themeColor} onChange={(e) => set({ themeColor: e.target.value })} /></div>
+        </div>
+      </section>
+      <section className={panel}>
+        <h2 className="text-lg font-semibold mb-4">Pictures</h2>
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+          <Picture field="logoUrl" name="School logo" hint="Shown on the marksheet" value={s.logoUrl} onChange={(logoUrl) => set({ logoUrl })} />
+          <Picture field="bgImageUrl" name="Background" hint="Photo of the school" wide value={s.bgImageUrl} onChange={(bgImageUrl) => set({ bgImageUrl })} />
+          <Picture field="principalSignatureUrl" name="Principal sign" hint="White paper is removed" value={s.principalSignatureUrl} onChange={(principalSignatureUrl) => set({ principalSignatureUrl })} />
+          <Picture field="stampUrl" name="Stamp" hint="White paper is removed" value={s.stampUrl} onChange={(stampUrl) => set({ stampUrl })} />
+          {s.marksheetTemplate === 'CUSTOM' && <Picture field="customTemplateUrl" name="Marksheet background" hint="Full A4 page" wide value={s.customTemplateUrl} onChange={(customTemplateUrl) => set({ customTemplateUrl })} />}
+        </div>
+      </section>
+      <section className={panel}>
+        <div className="flex items-center justify-between mb-3"><h2 className="text-lg font-semibold">Classes</h2><button type="button" onClick={() => set({ classes: allOn ? [] : [...order] })} className="h-10 px-3 text-sm text-gray-600 hover:text-gray-900 underline underline-offset-4">{allOn ? 'Clear all' : 'Select all'}</button></div>
+        <div className="grid grid-cols-4 sm:grid-cols-8 gap-2">{order.map((c) => <button type="button" key={c} aria-pressed={s.classes.includes(c)} onClick={() => toggle(c)} className={`h-11 rounded text-sm font-semibold border transition ${s.classes.includes(c) ? 'btn-accent border-transparent' : 'bg-white border-gray-500 text-gray-600 hover:bg-gray-100'}`}>{c}</button>)}</div>
+        {s.classes.length > 0 && <>
+          <p className="text-sm text-gray-600 mt-5 mb-3">Sections and optional subjects can stay empty. For sections write “A, B, C” or “A to E”.</p>
+          <div className="hidden sm:grid grid-cols-[5rem_1fr_1fr] gap-3 text-sm text-gray-600 mb-2"><span>Class</span><span>Sections</span><span>Optional subjects</span></div>
+          <ul className="space-y-3 sm:space-y-2 max-h-96 overflow-y-auto thin-scroll p-1 -m-1">{s.classes.map((c) => <li key={c} className="grid sm:grid-cols-[5rem_1fr_1fr] gap-2 sm:gap-3 items-center"><span className="font-semibold">{c}</span>
+            <ListInput aria-label={`Sections of class ${c}`} placeholder="Sections, e.g. A to E" value={s.sections[c] || []} parse={parseSections} onSave={(v) => set({ sections: { ...s.sections, [c]: v } })} />
+            <ListInput aria-label={`Optional subjects of class ${c}`} placeholder="Optional, e.g. Opt Math" value={s.optionalSubjects[c] || []} parse={words} onSave={(v) => set({ optionalSubjects: { ...s.optionalSubjects, [c]: v } })} /></li>)}</ul></>}
+      </section>
+      <section className={panel}><h2 className="text-lg font-semibold mb-4">Results from Excel <span className="text-gray-500 font-normal text-base">(optional)</span></h2><ExcelPicker value={excel} onChange={setExcel} school={s} /></section>
+      {error && <p role="alert" className="p-3 rounded bg-red-50 border border-red-500/40 text-red-800 text-sm flex gap-2"><AlertTriangle strokeWidth={1.5} size={18} className="shrink-0" />{error}</p>}
+      <button disabled={!!busy} className="w-full sm:w-auto h-12 px-8 rounded btn-accent font-semibold disabled:opacity-60">{busy || 'Save school'}</button>
+    </form>
+  );
+};
+
+const ManageSchools = ({ data, reload }: { data: AdminData; reload: () => Promise<void> }) => {
+  const [edit, setEdit] = useState<{ school: School; isNew: boolean } | null>(null), [remove, setRemove] = useState<School | null>(null), [note, setNote] = useState('');
+  if (edit) return <SchoolForm saved={data.schools} key={edit.school.id} start={edit.school} isNew={edit.isNew} onDone={async (saved) => { await reload(); setNote(saved || ''); setEdit(null); window.scrollTo(0, 0); }} />;
+  return (
+    <div className="space-y-4">
+      <div className="flex items-center justify-between gap-3"><p className="text-gray-600 text-sm">{data.schools.length} {data.schools.length === 1 ? 'school' : 'schools'}</p><button onClick={() => { setNote(''); setEdit({ school: blank(), isNew: true }); }} className="h-11 px-4 rounded btn-accent font-semibold flex items-center gap-2"><Plus strokeWidth={1.5} size={18} /> Add school</button></div>
+      {note && <p role="status" className="p-3 rounded bg-emerald-50 border border-emerald-500/40 text-emerald-800 text-sm flex gap-2"><Check strokeWidth={1.5} size={18} className="shrink-0" />{note}</p>}
+      {data.schools.length ? <ul className="border-t border-gray-300 divide-y divide-gray-200">{data.schools.map((s) => (
+        <li key={s.id} className="p-3 md:px-4 flex items-center gap-3"><Logo school={s} className="w-11 h-11 rounded shrink-0 text-sm" />
+          <div className="min-w-0 flex-grow"><p className="font-semibold truncate">{s.name}</p><p className="text-sm text-gray-600 truncate">{s.district}, {(s.students || 0).toLocaleString('en-IN')} results</p></div>
+          <span className={`hidden sm:block text-sm ${s.students ? 'text-emerald-800' : 'text-gray-500'}`}>{s.students ? 'Published' : 'Not published'}</span>
+          <button onClick={() => { setNote(''); setEdit({ school: s, isNew: false }); }} aria-label={`Edit ${s.name}`} className="p-3 rounded text-gray-600 hover:bg-gray-200"><Edit strokeWidth={1.5} size={18} /></button>
+          <button onClick={() => setRemove(s)} aria-label={`Delete ${s.name}`} className="p-3 rounded text-red-800 hover:bg-red-500/10"><Trash2 strokeWidth={1.5} size={18} /></button></li>))}</ul>
+        : <p className="border-y border-gray-300 py-10 text-gray-600">No schools yet. Press “Add school” to start.</p>}
+      {remove && <Confirm title={`Delete ${remove.name}?`} text="The school and all its results will be removed from the website. Its folder on your Desktop stays." yes="Delete school" onNo={() => setRemove(null)} onYes={async () => { await storageService.deleteSchool(remove.id); setRemove(null); setNote(''); await reload(); }} />}
+    </div>
+  );
+};
+export default ManageSchools;

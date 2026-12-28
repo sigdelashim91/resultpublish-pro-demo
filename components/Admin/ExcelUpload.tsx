@@ -1,0 +1,72 @@
+import React, { useState } from 'react';
+import { AlertTriangle, Check, FileSpreadsheet, Trash2, UploadCloud, X } from '../icons';
+import { AdminData, School } from '../../types';
+import { ParsedExcel, readExcel } from '../../services/excel';
+import { storageService } from '../../services/storage';
+import { Confirm, input, label } from './ui';
+
+export const EXAMS = ['First Term', 'Second Term', 'Third Term', 'Half Yearly', 'Final Examination', 'Annual Examination', 'Monthly Test', 'Class Test', 'Unit Test'];
+export interface Picked { file: File; data: ParsedExcel; exam: string; full: string; pass: string; }
+
+export async function sendResults(schoolId: string, p: Picked, onProgress?: (n: number) => void) {
+  await storageService.saveResults({ schoolId, exam: p.exam.trim(), full: Number(p.full), pass: Number(p.pass), rows: p.data.rows }, onProgress);
+  await storageService.saveExcel(schoolId, p.exam.trim(), p.file); // the copy on the Desktop
+}
+export const problemWith = (p: Picked | null) => !p ? '' : !p.exam.trim() ? 'Please choose the exam for this Excel file.' : !(Number(p.full) > 0) || p.pass === '' || Number(p.pass) > Number(p.full) ? 'Pass marks must be between 0 and the full marks.' : p.data.highest > Number(p.full) ? `The file has a mark of ${p.data.highest}, above the full marks of ${p.full}.` : '';
+
+// Choose the file, see what is inside, then set the exam and its marks.
+export const ExcelPicker = ({ value, onChange, school }: { value: Picked | null; onChange: (p: Picked | null) => void; school?: Partial<School> }) => {
+  const [busy, setBusy] = useState(false), [error, setError] = useState('');
+  const choose = async (file?: File) => {
+    if (!file) return;
+    setError(''); setBusy(true);
+    try { onChange({ file, data: await readExcel(file), exam: value?.exam || '', full: value?.full || '100', pass: value?.pass || '35' }); } catch (e) { onChange(null); setError((e as Error).message); }
+    setBusy(false);
+  };
+  const names = [...new Set([...(school?.examTypes || []), ...EXAMS])];
+  return (
+    <div className="space-y-4">
+      {!value ? (
+        <label onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); choose(e.dataTransfer.files[0]); }} className="block border-2 border-dashed border-gray-500 rounded p-8 text-center cursor-pointer hover:bg-gray-50 focus-within:ring-2 focus-within:ring-gray-900 transition">
+          <input type="file" accept=".xlsx,.xls,.csv" className="sr-only" onChange={(e) => { choose(e.target.files?.[0]); e.target.value = ''; }} />
+          <UploadCloud strokeWidth={1.5} size={32} className="mx-auto mb-2 text-gray-600" /><span className="block font-semibold">{busy ? 'Reading the file…' : 'Choose Excel or CSV file'}</span><span className="block text-sm text-gray-600 mt-1">Columns: Roll, Name, Class, Section, DOB, then one column for each subject</span>
+        </label>
+      ) : (
+        <div className="border border-gray-500 rounded p-4 space-y-4">
+          <div className="flex items-start gap-3"><FileSpreadsheet strokeWidth={1.5} className="text-emerald-800 shrink-0 mt-0.5" size={18} /><div className="min-w-0 flex-grow"><p className="font-semibold break-words">{value.file.name}</p><p className="text-sm text-gray-600">{value.data.rows.length.toLocaleString('en-IN')} students. Subjects: {value.data.subjects.join(', ')}</p></div><button type="button" onClick={() => onChange(null)} aria-label="Remove file" className="p-2 -m-1 rounded text-gray-600 hover:bg-gray-200"><X strokeWidth={1.5} size={18} /></button></div>
+          {(value.data.noDob > 0 || value.data.skipped > 0) && <p className="text-sm text-amber-800 bg-amber-50 border border-amber-500/30 rounded p-3">{value.data.noDob > 0 && `${value.data.noDob} students have no readable date of birth, so they cannot open their result. `}{value.data.skipped > 0 && `${value.data.skipped} rows without a roll number or class are left out.`}</p>}
+          <div className="grid sm:grid-cols-[2fr_1fr_1fr] gap-3">
+            <div><label className={label} htmlFor="exam">Exam</label><input id="exam" list="exams" className={input} placeholder="Choose or type" value={value.exam} onChange={(e) => onChange({ ...value, exam: e.target.value })} /><datalist id="exams">{names.map((n) => <option key={n} value={n} />)}</datalist></div>
+            <div><label className={label} htmlFor="full">Full marks</label><input id="full" type="number" min="1" className={input} value={value.full} onChange={(e) => onChange({ ...value, full: e.target.value })} /></div>
+            <div><label className={label} htmlFor="pass">Pass marks</label><input id="pass" type="number" min="0" className={input} value={value.pass} onChange={(e) => onChange({ ...value, pass: e.target.value })} /></div>
+          </div>
+        </div>
+      )}
+      {error && <p role="alert" className="text-sm text-red-800 flex gap-2"><AlertTriangle strokeWidth={1.5} size={18} className="shrink-0" />{error}</p>}
+    </div>
+  );
+};
+
+const ExcelUpload = ({ data, reload }: { data: AdminData; reload: () => Promise<void> }) => {
+  const [id, setId] = useState(''), [picked, setPicked] = useState<Picked | null>(null), [progress, setProgress] = useState<number | null>(null), [note, setNote] = useState<{ ok: boolean; text: string } | null>(null), [remove, setRemove] = useState<{ schoolId: string; exam: string } | null>(null);
+  const school = data.schools.find((s) => s.id === id), problem = !id ? 'Please choose the school.' : problemWith(picked);
+  const send = async () => {
+    if (!picked || problem) return setNote({ ok: false, text: problem });
+    setNote(null); setProgress(0);
+    try { await sendResults(id, picked, setProgress); setNote({ ok: true, text: `${picked.data.rows.length.toLocaleString('en-IN')} students saved. The Excel file is also in the ResultPublicPro folder on your Desktop.` }); setPicked(null); await reload(); } catch (e) { setNote({ ok: false, text: (e as Error).message }); }
+    setProgress(null);
+  };
+  return (
+    <div className="space-y-5">
+      <section className="border-t border-gray-300 pt-6 space-y-4">
+        <div><label className={label} htmlFor="school">School</label><select id="school" className={input} value={id} onChange={(e) => { setId(e.target.value); setNote(null); }}><option value="" className="text-gray-900">Choose school</option>{data.schools.map((s) => <option key={s.id} value={s.id} className="text-gray-900">{s.name}</option>)}</select></div>
+        <ExcelPicker value={picked} onChange={(p) => { setPicked(p); setNote(null); }} school={school} />
+        {note && <p role={note.ok ? 'status' : 'alert'} className={`p-3 rounded border text-sm flex gap-2 ${note.ok ? 'bg-emerald-50 border-emerald-500/40 text-emerald-800' : 'bg-red-50 border-red-500/40 text-red-800'}`}>{note.ok ? <Check strokeWidth={1.5} size={18} className="shrink-0" /> : <AlertTriangle strokeWidth={1.5} size={18} className="shrink-0" />}{note.text}</p>}
+        {picked && <button onClick={send} disabled={progress !== null} className="h-12 px-6 rounded btn-accent font-semibold disabled:opacity-60">{progress === null ? 'Upload results' : `Saving ${Math.round(progress * 100)}%`}</button>}
+      </section>
+      {data.exams.length > 0 && <section><h2 className="font-semibold mb-3">Uploaded results</h2><ul className="border-t border-gray-300 divide-y divide-gray-200">{data.exams.map((e) => <li key={e.schoolId + e.exam} className="px-4 py-3 flex items-center justify-between gap-3 text-sm"><span className="min-w-0"><span className="block font-medium">{e.exam}</span><span className="block text-gray-600 truncate">{data.schools.find((s) => s.id === e.schoolId)?.name}, {e.students.toLocaleString('en-IN')} students</span></span><button onClick={() => setRemove(e)} aria-label={`Delete ${e.exam}`} className="p-3 rounded text-red-800 hover:bg-red-500/10"><Trash2 strokeWidth={1.5} size={18} /></button></li>)}</ul></section>}
+      {remove && <Confirm title="Delete these results?" text={`${remove.exam} will be removed from the website for every student. The Excel copy on your Desktop stays.`} yes="Delete results" onNo={() => setRemove(null)} onYes={async () => { await storageService.deleteExam(remove.schoolId, remove.exam); setRemove(null); await reload(); }} />}
+    </div>
+  );
+};
+export default ExcelUpload;
