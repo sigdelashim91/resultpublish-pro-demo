@@ -37,7 +37,7 @@ export const DeskSteps = () => {
     return () => { cancelAnimationFrame(frame); size.disconnect(); seen.disconnect(); };
   }, []);
   return (
-    <section id="how" className="desk-steps" ref={ref}>
+    <section id="how" aria-label="How it works" className="desk-steps" ref={ref}>
       <svg className="desk-guides" viewBox="0 0 1440 1010" aria-hidden="true"><path fill="none" stroke="#fff" strokeOpacity=".42" strokeWidth="2" strokeDasharray="3 9" strokeLinecap="round" d={POINTS.map(([x, y]) => `M0 ${y}H${x - 34}`).join('')} /></svg>
       <svg className="desk-line" viewBox="0 0 1440 1010" aria-hidden="true"><path d={LINE} /></svg>
       <svg className="desk-line-m" viewBox="0 0 390 1000" preserveAspectRatio="none" aria-hidden="true"><path d="M64 150V1000" /></svg>
@@ -49,7 +49,7 @@ export const DeskSteps = () => {
 };
 
 export const DeskSuggest = () => (
-  <section id="suggest" className="desk-suggest">
+  <section id="suggest" aria-label="Suggestions" className="desk-suggest">
     <div><h2 className="part-title">Something missing?</h2><p>Tell us what would make checking results easier. For a wrong mark, ask your school, because only they can change it.</p></div>
     <div className="copybook"><SuggestForm /></div>
   </section>

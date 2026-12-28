@@ -34,7 +34,7 @@ export const InkSteps = () => {
     return () => { gone = true; watching.forEach((o) => o.disconnect()); };
   }, []);
   return (
-    <section id="how" className="ink-steps" ref={ref}>
+    <section id="how" aria-label="How it works" className="ink-steps" ref={ref}>
       <h2 className="part-title">How it works</h2>
       <ol>{STEPS.map(([name, text], i) => <li key={name}><span className="ink-no" aria-hidden="true">{DIGITS[i]}</span><div><h3>{name}</h3><p>{text}</p></div><p className="ink-line" aria-hidden="true"><span className="written">{WRITTEN[i]}</span></p></li>)}</ol>
       <div className="pen-hold" aria-hidden="true"><Pen /></div>
@@ -45,7 +45,7 @@ export const InkSteps = () => {
 export const InkSuggest = () => {
   const [sent, setSent] = useState(false);
   return (
-    <section id="suggest" className="ink-suggest">
+    <section id="suggest" aria-label="Suggestions" className="ink-suggest">
       <div><h2 className="part-title">Something missing?</h2><p>Tell us what would make checking results easier. For a wrong mark, ask your school, because only they can change it.</p></div>
       <div className="relative"><SuggestForm onSent={setSent} />{sent && <Stamp className="received" ne="प्राप्त" en="RECEIVED" />}</div>
     </section>

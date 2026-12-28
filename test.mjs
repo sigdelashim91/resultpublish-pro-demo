@@ -99,6 +99,9 @@ test('contact links: checked, tidied and public', async () => {
   assert.equal((await put({ whatsapp: '+977 980-0000000', facebook: 'www.facebook.com/school', youtube: '' })).status, 200);
   assert.deepEqual((await call('GET', '/api/look', undefined, null)).body.social, { whatsapp: '9779800000000', facebook: 'https://www.facebook.com/school' });
 });
+test('Gaindakot is found however it is spelled', async () => {
+  for (const q of ['Gaindakot', 'Gaidakot', 'गैंडाकोट', 'गैँडाकोट', 'गैडाकोट']) assert.ok((await call('GET', `/api/schools?q=${encodeURIComponent(q)}`, undefined, null)).body.length > 0, q);
+});
 test('images cannot reach other files; deleting works', async () => {
   assert.equal((await fetch(`${base}/images/..%2Fresults.sqlite`)).status, 404); assert.equal((await fetch(`${base}/images/results.sqlite`)).status, 404);
   assert.equal((await call('DELETE', '/api/admin/schools/s1')).status, 200); assert.equal((await find({})).status, 404); assert.equal((await call('GET', '/api/admin')).body.schools.length, 1);

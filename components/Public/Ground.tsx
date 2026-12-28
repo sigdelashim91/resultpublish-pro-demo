@@ -66,7 +66,7 @@ const Walker = () => {
 
 const DIGITS = ['१', '२', '३'];
 export const GroundSteps = () => (
-  <section id="how" className="ground">
+  <section id="how" aria-label="How it works" className="ground">
     <svg className="ground-art" viewBox="0 0 1440 1010" aria-hidden="true">{art('ground')}<g className="goat">{art('goat')}</g></svg>
     <svg className="ground-path" viewBox="0 0 390 1000" preserveAspectRatio="none" aria-hidden="true"><path d="M152-10C160 34 150 60 116 88 70 126 46 160 44 220 34 310 56 420 42 540 32 660 40 800 66 890 68 930 66 970 66 1010" /></svg>
     <h2 className="ground-title">How it works</h2>
@@ -78,7 +78,7 @@ export const GroundSteps = () => (
 export const GroundSuggest = () => {
   const [sent, setSent] = React.useState(false);
   return (
-    <section id="suggest" className="ground-suggest">
+    <section id="suggest" aria-label="Suggestions" className="ground-suggest">
       <Box sent={sent} />
       <div className="ground-form"><h2 className="ground-title">Something missing?</h2><p>Tell us what would make checking results easier. For a wrong mark, ask your school, because only they can change it.</p><SuggestForm onSent={setSent} /></div>
     </section>

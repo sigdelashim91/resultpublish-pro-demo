@@ -54,6 +54,7 @@ const AdminPanel = () => {
     if (!open) return;
     (async () => { await load(); try { const n = await moveOldData((await storageService.getAdmin()).schools); if (n) { setMoved(n); await load(); } } catch (e) { setError(`Schools saved in this browser could not be copied: ${(e as Error).message}`); } })();
   }, [open, load]);
+  useEffect(() => { document.title = 'Admin | ResultPublish Pro'; }, []);
   if (!open) return <Entry onDone={() => setOpen(true)} />;
   const title = VIEWS.find(([k]) => k === view)![1];
   return (

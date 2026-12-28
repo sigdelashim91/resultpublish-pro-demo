@@ -2,7 +2,7 @@
 export function normalizeSchool(value) {
   return value.toLowerCase().replace(/[०-९]/g, d => String(d.charCodeAt(0) - 2406))
     .replace(/नवलपरासी|नवलपुर|nawalparasi/g, 'nawalpur')
-    .replace(/गैँ?डाकोट|gaidakot|gaindakoat/g, 'gaindakot')
+    .replace(/गै[ँं]?डाकोट|gaidakot|gaindakoat/g, 'gaindakot')
     .replace(/कावासोती|kawaswoti/g, 'kawasoti')
     .replace(/देवचुली/g, 'devchuli').replace(/मध्यविन्दु|मध्यबिन्दु|madhyabindu/g, 'madhyabindu')
     .replace(/बौदीकाली|बौदिकाली|bungdikali/g, 'baudikali')

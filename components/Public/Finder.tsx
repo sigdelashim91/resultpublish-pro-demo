@@ -40,11 +40,10 @@ const Finder = () => {
         <input ref={box} id={id} className="field" placeholder="School, town or code" role="combobox" aria-expanded={shown} aria-controls={`${id}l`} aria-describedby={`${id}n`} aria-autocomplete="list" aria-activedescendant={shown ? `${id}${at}` : undefined} autoComplete="off" value={text} onChange={(e) => { if (e.target.value.trim() !== typed) setFound(undefined); setAt(0); setError(''); setText(e.target.value); setOpen(true); }} onFocus={() => setOpen(true)} onKeyDown={keys} />
         <button className="btn btn-big">Find</button>
       </div>
-      <div id={`${id}l`} role="listbox" aria-label="Schools" className="found" style={{ position: 'relative', top: 0, marginTop: 4, maxHeight: 'min(45vh, 360px)', overflowY: 'auto' }} hidden={!shown}>
+      <div id={`${id}l`} role="listbox" aria-label="Schools" className="found" style={{ top: 'auto', marginTop: 4, maxHeight: 'min(45vh, 360px)', overflowY: 'auto' }} hidden={!shown}>
           {list.map((s, i) => <div key={s.id} id={`${id}${i}`} role="option" aria-selected={i === at} className="option" onPointerDown={(e) => e.preventDefault()} onClick={() => go(s)} onPointerMove={(e) => { if (e.pointerType === "mouse") setAt(i); }}><span className="flex items-center gap-3">
             <Logo school={s} className="w-10 h-10 rounded shrink-0 text-sm" />
-            <span>{s.name}<small className="block muted">{placeOf(s)}
-              {s.directoryOnly && <> · Directory only {s.directoryId?.match(/^\d+$/) && <>· {s.directoryId}</>}</>}</small></span>
+            <span>{s.name}<small className="block muted">{placeOf(s)}{s.directoryOnly && <>{/^\d+$/.test(s.directoryId || '') && `, code ${s.directoryId}`}<br />No results here yet</>}</small></span>
           </span></div>)}
       </div>
       <p id={`${id}n`} role="status" className="finder-note">{note}</p>

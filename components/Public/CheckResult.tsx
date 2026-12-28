@@ -9,27 +9,31 @@ import Footer from './Footer';
 import ResultCard from './ResultCard';
 import { Logo } from './Logo';
 import { flushSync } from 'react-dom';
-import { withTransition } from './nav';
+import { useMove, withTransition } from './nav';
 import Stage from './Stage';
 
+// Long names get a smaller size, so they never fill the screen
+const long = (name: string) => (name.length > 26 ? 'title-long' : '');
+
 // The answer first, large, with subject marks right inside. The full printable marksheet comes immediately below it.
-const Answer = ({ r, garland }: { r: StudentResult; garland: boolean }) => {
+const Answer = ({ r, garland, exams }: { r: StudentResult; garland: boolean; exams?: React.ReactNode }) => {
   const marks = Object.entries(r.marks).filter(([k, v]) => k !== 'total' && k !== 'rank' && v !== null && v !== undefined && String(v).trim() !== '');
-  const low = marks.filter(([, m]) => typeof m !== 'number' || m < r.passMarks).map(([name]) => name), passed = r.status === 'PASS';
+  const passed = r.status === 'PASS';
   return (
     <main className="answer">
       <div className="min-w-0">
-        <h1 className="title" tabIndex={-1} ref={(el) => el?.focus({ preventScroll: true })}>{r.name || `Roll ${r.roll}`}</h1>
+        {exams}
+        <h1 className={`title ${long(r.name)}`} tabIndex={-1} ref={(el) => el?.focus({ preventScroll: true })}>{r.name || `Roll ${r.roll}`}</h1>
         <p className="lead">Class {r.class}{r.section && ` ${r.section}`}, roll {r.roll}, {r.examType}</p>
         <button type="button" onClick={() => document.getElementById('marksheet')?.scrollIntoView({ behavior: 'smooth' })} className="btn mt-5 no-print">
-          View full marksheet &amp; PDF ↓
+          See marksheet and PDF
         </button>
       </div>
       <div className="card score"><div>
         {garland && passed && <Garland />}
         <p className="percent"><span>{r.percentage.toFixed(2)}</span><span>%</span></p>
-        <dl><div><dt>Total</dt><dd>{r.totalMarks} of {marks.length * r.fullMarks}</dd></div><div><dt>Position in class</dt><dd>{r.rank} of {r.classTotal}</dd></div>
-          <div><dt>Result</dt><dd className={passed ? 'text-green-700' : 'text-red-700'}>{passed ? 'Passed' : 'Not passed'}</dd></div></dl>
+        <div className="relative"><dl><div><dt>Total</dt><dd>{r.totalMarks} of {marks.length * r.fullMarks}</dd></div><div><dt>Position in class</dt><dd>{r.rank} of {r.classTotal}</dd></div>
+          <div><dt>Result</dt><dd className={passed ? 'text-green-700' : 'text-red-700'}>{passed ? 'Passed' : 'Not passed'}</dd></div></dl>{passed && <Stamp />}</div>
         <ul className="mt-4 pt-3 border-t border-black/15 space-y-1.5 text-sm">
           {marks.map(([subject, val]) => {
             const isFail = typeof val !== 'number' || val < r.passMarks;
@@ -43,15 +47,13 @@ const Answer = ({ r, garland }: { r: StudentResult; garland: boolean }) => {
             );
           })}
         </ul>
-        {!passed && low.length > 0 && <p className="low">Below pass marks or absent: {low.join(', ')}</p>}
-        {passed && <Stamp />}
       </div></div>
     </main>
   );
 };
 
 const CheckResult = () => {
-  const { look } = useLook(), { schoolId } = useParams(), navigate = useNavigate();
+  const { look } = useLook(), { schoolId } = useParams(), navigate = useNavigate(), move = useMove();
   const [school, setSchool] = useState<School | undefined>(() => storageService.knownSchool(schoolId!)), [f, setF] = useState({ class: '', section: '', roll: '', dob: '' });
   const [error, setError] = useState(''), [busy, setBusy] = useState(false), [found, setFound] = useState<{ school: School; results: StudentResult[] } | null>(null), [exam, setExam] = useState(0);
   useEffect(() => { storageService.getSchool(schoolId!).then(setSchool, (e) => { if (e.status === 404) navigate('/', { replace: true }); else setError(e.message); }); }, [schoolId, navigate]);
@@ -68,8 +70,7 @@ const CheckResult = () => {
   if (found) return (
     <div className="page print-flat" key="found">
       <Stage title="Result" trail={[{ to: '/', text: 'Home' }, { onClick: () => withTransition(() => flushSync(() => setFound(null))), text: found.school.name }, { text: 'Result' }]} className="short">
-        {found.results.length > 1 && <label className="exams">Exam <select value={exam} onChange={(e) => setExam(+e.target.value)}>{found.results.map((r, i) => <option key={r.id} value={i}>{r.examType}</option>)}</select></label>}
-        <Answer key={exam} r={found.results[exam]} garland={look === 'hills'} />
+        <Answer key={exam} r={found.results[exam]} garland={look === 'hills'} exams={found.results.length > 1 && <label className="exams">Exam <select value={exam} onChange={(e) => setExam(+e.target.value)}>{found.results.map((r, i) => <option key={r.id} value={i}>{r.examType}</option>)}</select></label>} />
       </Stage>
       <section id="marksheet" aria-label="Marksheet" className="paper print-flat"><ResultCard key={exam} result={found.results[exam]} school={found.school} /></section>
       <Footer />
@@ -85,24 +86,15 @@ const CheckResult = () => {
         <main className="split">
           <div>
             {school.logoUrl && <Logo school={school} className="w-20 h-20 rounded-lg p-1 mb-6" />}
-            <h1 className="title title-name">{school.name}</h1>
+            <h1 className={`title title-name ${long(school.name)}`}>{school.name}</h1>
             <p className="lead">{[school.address, school.district].filter(Boolean).join(', ')}{school.tagline && <><br />{school.tagline}</>}</p>
-            {school.bgImageUrl && <img src={school.bgImageUrl} alt={`${school.name}`} className="school-photo" />}
+            {school.bgImageUrl && <img src={school.bgImageUrl} alt={school.name} className="school-photo" />}
           </div>
           {noResults ? (
-            <div className="card space-y-5" role="alert">
-              <div className="rounded-lg border border-red-300 bg-red-50 p-5 text-red-900 space-y-2">
-                <div className="flex items-start gap-3">
-                  <AlertTriangle size={22} strokeWidth={1.75} className="shrink-0 mt-0.5 text-red-700" />
-                  <div className="space-y-1">
-                    <h2 className="text-lg font-semibold text-red-900">Results not published yet</h2>
-                    <p className="text-sm leading-6 text-red-800">
-                      {school.name} has not published any exam results here yet. Please check back later or contact the school office directly.
-                    </p>
-                  </div>
-                </div>
-              </div>
-              <button type="button" onClick={() => navigate('/')} className="btn btn-big w-full">Choose another school</button>
+            <div className="card" role="status">
+              <h2 className="text-2xl font-semibold">Results are not published yet</h2>
+              <p className="muted text-lg mt-2 mb-6">This school has not put any exam results here. Please check again later, or ask the school office.</p>
+              <button type="button" onClick={() => move('/')} className="btn btn-big w-full">Choose another school</button>
             </div>
           ) : (
           <form onSubmit={submit} className="card space-y-5">
