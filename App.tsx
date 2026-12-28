@@ -5,7 +5,15 @@ import { ScrollKeeper } from './components/Public/nav';
 import Home from './components/Public/Home';
 import CheckResult from './components/Public/CheckResult';
 
-const AdminPanel = lazy(() => import('./components/Admin/AdminPanel'));
+const AdminPanel = lazy(() =>
+  import('./components/Admin/AdminPanel').catch((err) => {
+    if (!sessionStorage.getItem('rp_reloaded')) {
+      sessionStorage.setItem('rp_reloaded', '1');
+      window.location.reload();
+    }
+    throw err;
+  }),
+);
 
 const App = () => (
   <LookProvider><HashRouter>

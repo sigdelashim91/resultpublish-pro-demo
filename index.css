@@ -63,6 +63,7 @@ h1[tabindex]:focus { outline: none; }
 .card { position: relative; background: #fff; color: var(--text); border-radius: var(--card); padding: 28px; }
 [data-look=ink] .card, [data-look=ink] .field-label { display: block; font-size: 15px; line-height: 20px; font-weight: 500; margin-bottom: 8px; }
 .field { display: block; width: 100%; height: 48px; padding: 0 12px; font-size: 17px; color: var(--text); background: #fff; border: 1px solid var(--control); border-radius: var(--radius); transition: border-color .15s; }
+select.field, .admin select { line-height: normal; }
 .field:hover { border-color: var(--text); }
 .field::placeholder { color: var(--muted); opacity: .85; }
 .field-tall { height: 128px; padding: 12px; resize: none; }
@@ -264,7 +265,7 @@ html { scroll-behavior: smooth; scroll-padding-top: 68px; }
 /* ==== Hills: one landscape from the sky to the ground, with nothing boxed in ==== */
 [data-look=hills] { --edge: max(48px, calc(50% - 592px)); --paper: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 400 500' preserveAspectRatio='none'%3E%3Cpath fill='%23c98f22' fill-opacity='.55' d='M6 9 398 6 399 492Q360 499 330 498L9 499z'/%3E%3Cpath fill='%23fffdf4' d='M1 3 120 1 260 3 396 0 395 250 397 462Q372 489 343 494L200 493 3 495 4 250z'/%3E%3Cpath fill='%23e9dfc2' d='M397 462Q372 489 343 494 353 474 350 460 374 470 397 462z'/%3E%3C/svg%3E") 0 0 / 100% 100% no-repeat; }
 [data-look=hills] body { background: #2b6345; }
-[data-look=hills] .bar { margin-bottom: -72px; border: 0; color: var(--ink); background: transparent; transition: background-color .25s, color .25s; }
+[data-look=hills] .bar { margin-bottom: -72px; border: 0; color: var(--ink); background: var(--bg); transition: background-color .25s, color .25s; }
 [data-look=hills] .bar { --over: var(--bg); } [data-look=hills] .bar.over-ground { --over: #2b6345; } [data-look=hills] .bar.over-sky { background: var(--bg); } [data-look=hills] .bar.over-ground { background: #2b6345; color: #fff8e6; }
 [data-look=hills] .bar-in { max-width: none; height: 72px; padding: 0 var(--edge); } [data-look=hills] .wordmark { font-size: 22px; letter-spacing: -.01em; }
 [data-look=hills] .bar nav { gap: 32px; } [data-look=hills] .bar :is(.bar-link, .bar-help) { padding: 0; margin: 0; background: none; color: inherit; font-size: 17px; font-weight: 500; }
@@ -274,7 +275,7 @@ html { scroll-behavior: smooth; scroll-padding-top: 68px; }
 [data-look=hills] .flags { top: 60px; }
 [data-look=hills] .stage { min-height: 100svh; background: var(--bg); }
 [data-look=hills] .trail { padding: 136px var(--edge) 0; max-width: none; } [data-look=hills] :is(.split, .answer, .exams) { max-width: none; padding-inline: var(--edge); }
-[data-look=hills] .home .split { padding-top: clamp(138px, 21svh, 200px); padding-bottom: 150px; } [data-look=hills] .short .answer { padding-bottom: clamp(130px, 14vw, 270px); } [data-look=hills] .short .hills { bottom: -3vw; }
+[data-look=hills] .home .split { padding-top: clamp(138px, 21svh, 200px); padding-bottom: 150px; } [data-look=hills] .short .answer { padding-bottom: clamp(48px, 6vw, 96px); } [data-look=hills] .short .hills { bottom: -3vw; }
 /* the example hangs from the garland like a sheet of paper; forms are slips of the same paper */
 [data-look=hills] .example { background: none; margin-top: 0; transform: rotate(2.2deg); transform-origin: 50% 0; animation: hang 2.2s cubic-bezier(.3, 0, .3, 1) .2s backwards; } [data-look=hills] .example > div { background: var(--paper); padding: 46px 30px 34px 26px !important; }
 @keyframes hang { from { transform: rotate(-3deg); } 35% { transform: rotate(4.600deg); } 65% { transform: rotate(1deg); } 85% { transform: rotate(2.800deg); } }
