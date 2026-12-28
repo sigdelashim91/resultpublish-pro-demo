@@ -16,7 +16,11 @@ let arrived: (() => void) | undefined;
 export function useMove() {
   const navigate = useNavigate(), { pathname } = useLocation();
   return (to: string) => {
-    if (to.split('#')[0] === pathname || (to.startsWith('/#') && pathname === '/')) return navigate(to); // same page: smooth scroll, no page change
+    if (to.startsWith('/#') && pathname === '/') {
+      document.getElementById(to.slice(2))?.scrollIntoView({ behavior: calm() ? 'instant' : 'smooth' });
+      return navigate(to);
+    }
+    if (to.split('#')[0] === pathname) return navigate(to); // same page: smooth scroll, no page change
     withTransition(() => new Promise<void>((done) => { arrived = done; setTimeout(done, 400); navigate(to); }));
   };
 }
@@ -72,7 +76,7 @@ export const TopBar = () => {
   const current = (to: string) => (section && to.endsWith(`#${section}`)) || undefined;
   return (
     <header className={`bar no-print over-${open && over === 'top' ? 'sky' : over}`} onKeyDown={(e) => { if (e.key === 'Escape') setOpen(false); }}>
-      <a href="#main" className="skip">Skip to content</a>
+      <a href="#main" className="skip" onClick={(e) => { e.preventDefault(); const m = document.getElementById('main'); m?.focus(); m?.scrollIntoView(); }}>Skip to content</a>
       <div className="bar-in">
         <A to="/" className="wordmark">ResultPublish Pro</A>
         <button className="menu-btn" aria-expanded={open} aria-controls="menu" onClick={() => setOpen(!open)}>{open ? <X size={22} strokeWidth={1.75} /> : <Menu size={22} strokeWidth={1.75} />}<span className="sr-only">Menu</span></button>
