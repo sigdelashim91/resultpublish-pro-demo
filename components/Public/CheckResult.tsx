@@ -56,7 +56,7 @@ const CheckResult = () => {
   const { look } = useLook(), { schoolId } = useParams(), navigate = useNavigate(), move = useMove();
   const [school, setSchool] = useState<School | undefined>(() => storageService.knownSchool(schoolId!)), [f, setF] = useState({ class: '', section: '', roll: '', dob: '' });
   const [error, setError] = useState(''), [busy, setBusy] = useState(false), [found, setFound] = useState<{ school: School; results: StudentResult[] } | null>(null), [exam, setExam] = useState(0);
-  useEffect(() => { storageService.getSchool(schoolId!).then(setSchool, (e) => { if (e.status === 404) navigate('/', { replace: true, state: { gone: true } }); else setError(e.message); }); }, [schoolId, navigate]);
+  useEffect(() => { storageService.getSchool(schoolId!).then((s) => (s.id === schoolId ? setSchool(s) : navigate(`/school/${s.id}`, { replace: true })), (e) => { if (e.status === 404) navigate('/', { replace: true, state: { gone: true } }); else setError(e.message); }); }, [schoolId, navigate]);
 
   useEffect(() => { const back = () => setFound(null); window.addEventListener('popstate', back); return () => window.removeEventListener('popstate', back); }, []); // Back from a result returns to the filled-in form
 

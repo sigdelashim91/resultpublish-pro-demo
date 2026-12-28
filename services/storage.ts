@@ -289,30 +289,29 @@ export const storageService = {
 
   getSchool: async (id: string): Promise<School> => {
     const state = loadState();
-    const found = state.schools.find((s) => s.id === id);
+    const entry = id.startsWith('listing-') ? byCode.get(id.slice('listing-'.length)) : undefined;
+    // an old link to a listing opens the school that has the results
+    const found = entry ? state.schools.find((s) => s.directoryId === entry.directoryId) || state.schools.find((s) => entryFor(s) === entry) : state.schools.find((s) => s.id === id);
     if (found) {
       const students = state.results.filter((r) => r.schoolId === found.id).length;
       const withCount = { ...found, students };
-      known.set(id, withCount);
+      known.set(found.id, withCount);
       return withCount;
     }
-    if (id.startsWith('listing-')) {
-      const entry = byCode.get(id.slice('listing-'.length));
-      if (entry) {
-        const listing: School = {
-          ...brief(entry),
-          id,
-          directoryId: entry.directoryId,
-          directoryOnly: true,
-          classes: [],
-          sections: {},
-          optionalSubjects: {},
-          examTypes: [],
-          students: 0,
-        };
-        known.set(id, listing);
-        return listing;
-      }
+    if (entry) {
+      const listing: School = {
+        ...brief(entry),
+        id,
+        directoryId: entry.directoryId,
+        directoryOnly: true,
+        classes: [],
+        sections: {},
+        optionalSubjects: {},
+        examTypes: [],
+        students: 0,
+      };
+      known.set(id, listing);
+      return listing;
     }
     throw new ApiError('School not found.', 404);
   },
@@ -549,6 +548,7 @@ export const storageService = {
     const totalForSchool = state.results.filter((r) => r.schoolId === school.id).length;
     known.set(school.id, { ...school, students: totalForSchool });
     onProgress?.(1);
+    return state.results.filter((r) => r.schoolId === school.id && r.exam === exam).length; // earlier uploads included
   },
 
   saveExcel: async (_school: string, _exam: string, _file: File) => ({ ok: true }),

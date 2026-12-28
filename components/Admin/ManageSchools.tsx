@@ -43,8 +43,8 @@ const SchoolForm = ({ start, saved, isNew, onDone }: { saved: School[]; start: S
     setError(''); setBusy('Saving school…');
     try {
       await storageService.saveSchool(s);
-      if (excel) await sendResults(s.id, excel, (n) => setBusy(`Saving results ${Math.round(n * 100)}%`));
-      onDone(`${s.name} saved${excel ? ` with ${excel.data.rows.length.toLocaleString('en-IN')} student results` : ''}.`);
+      const sent = excel ? ` ${await sendResults(s.id, excel, (n) => setBusy(`Saving results ${Math.round(n * 100)}%`))}` : '';
+      onDone(`${s.name} saved.${sent}`);
     } catch (err) { setError((err as Error).message); setBusy(''); }
   };
   return (

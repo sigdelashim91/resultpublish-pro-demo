@@ -8,7 +8,7 @@ import { useMove } from './nav';
 // Finds a school from what is typed. The website never shows the full list.
 const Finder = () => {
   const [text, setText] = useState(''), [found, setFound] = useState<School[]>(), [error, setError] = useState(''), [open, setOpen] = useState(false), [at, setAt] = useState(0), id = useId(), move = useMove(), box = useRef<HTMLInputElement>(null);
-  const typed = text.trim(), enough = typed.length >= 3;
+  const typed = text.trim(), enough = typed.replace(/\s/g, '').length >= 3;
   useEffect(() => {
     if (!enough) return setFound(undefined);
     let old = false; const t = setTimeout(() => storageService.searchSchools(typed).then((r) => { if (!old) { setFound(r); setAt(0); setError(''); } }, (e) => { if (!old) { setFound([]); setError(e.message); } }), 180);

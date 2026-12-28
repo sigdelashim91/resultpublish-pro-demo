@@ -32,7 +32,7 @@ export function normalizeClass(value) {
   return { ...c };
 }
 function readClass(value) {
-  const text = ascii(value).toUpperCase().replace(/^(?:(?:CLASS|GRADE|STD|STANDARD)\b|कक्षा)[\s.:-]*/, '').replace(/^(\d+)\.0+$/, '$1');
+  const text = ascii(value).replace(/["'“”‘’]/g, '').toUpperCase().replace(/^(?:(?:CLASS|GRADE|STD|STANDARD)\b|कक्षा)[\s.:-]*/, '').replace(/^(\d+)\.0+$/, '$1');
   if (!text) return { name: '', section: '' };
   const compact = text.replace(/[.\s]/g, '');
   const whole = classWord(compact);
@@ -43,10 +43,11 @@ function readClass(value) {
   return { name: text.slice(0, 20), section: '' };
 }
 
-export const normalizeSection = (v) => ascii(v).toUpperCase().replace(/^(SECTION|SEC)\b[\s.:-]*/, '').slice(0, 10);
+const said = (t) => (/[\p{L}\p{N}]/u.test(t) ? t : ''); // a cell with only a dash or a dot is empty
+export const normalizeSection = (v) => said(ascii(v).replace(/["'“”‘’]/g, '').toUpperCase().replace(/^(SECTION|SEC)\b[\s.:-]*/, '').slice(0, 10));
 
 export function rollKey(v) {
-  const t = ascii(v).toUpperCase().replace(/\s/g, '');
+  const t = said(ascii(v).toUpperCase().replace(/\s/g, ''));
   return (/^\d+(\.0+)?$/.test(t) ? t.replace(/\.0+$/, '').replace(/^0+(?=\d)/, '') : t).slice(0, 30);
 }
 
@@ -93,24 +94,25 @@ export function parseMark(value) {
 }
 
 const ROLES = [
-  ['roll', /^(student)?(roll|rollno|rollnumber|symbolno|symbolnumber|symbol|rn|रोलनं|रोल)$/],
-  ['name', /^(student|students|full)?(name|fullname)(ofstudent)?$|^student$|^(विद्यार्थीको)?नाम$/],
+  ['roll', /^(student)?(roll|rollno|rollnumber|rno|symbolno|symbolnumber|symbol|rn|रोलनं|रोल)$/],
+  ['name', /^(student|students|full)?(name|fullname)(of(the)?students?)?$|^student$|^(विद्यार्थीको)?नाम$/],
   ['dob', /^(student)?(dob|dateofbirth|birthdate|birthday|bdate|जन्ममिति)(bs|ad)?$/],
   ['section', /^(section|sec|div|सेक्सन)$/],
   ['phone', /^(parents?|guardians?|fathers?|mothers?|students?)?(tele)?(phone|mobile|contact)(no|number|num)?$|^(parents?|guardians?)(no|number|num)$/],
   ['class', /^(class|std|standard|कक्षा)(name)?$/],
 ];
-const NOT_SUBJECT = /^((grand|sub)?total(marks?|obtained)?|(marks?)?obtained(marks?)?|fullmarks?|passmarks?|percent(age)?|per|gpa|cgpa|gradepoint|result|results|rank|position|division|remarks?|sn|sno|serial(no)?|id|studentid|regno|registrationno|address|district|gender|sex|parents?(name)?|guardians?(name)?|fathers?(name)?|mothers?(name)?|average(marks?)?|avg(marks?)?|(total)?(attendance|present|absent|working|school)(days?)?|जम्मा|कुल|प्रतिशत|email|photo|school|schoolname|exam|year|age|bloodgroup)$/;
+const NOT_SUBJECT = /^((grand|sub)?total(marks?|obtained)*\d*|(marks?)?obtained(marks?)?|fullmarks?|passmarks?|percent(age)?|per|gpa|cgpa|gradepoint|result|results|(class|section|overall)?(rank|position)(in(the)?(class|section))?(no)?|division|remarks?|sn|(s|sr|sl)?no|sr|sl|serial(no|number)?|id|(student|school|i?emis)(id|code|no|number)|i?emis|reg(d|n|istration)?(no|number)|address|district|gender|sex|parents?(name)?|guardians?(name)?|fathers?(name)?|mothers?(name)?|average(marks?)?|avg(marks?)?|(total)?(attendance|present|absent|working|school)(days?)?|जम्मा|कुल|प्रतिशत|email|photo|school|schoolname|exam|year|age|bloodgroup)$/;
 
 // Works out what each Excel column is. Subject names are kept exactly as written.
 export function detectColumns(headers, rows) {
-  const taken = new Set();
+  const taken = new Set(), hasRoll = headers.some((h) => /^\s*(student\W*)?r(oll|\W*no)/i.test(clean(h)));
   const cols = headers.map((h, index) => {
     const title = clean(h);
     const key = title.toLowerCase().replace(/[^\p{L}\p{M}\p{N}]/gu, '');
     const values = rows.map((r) => r[index]).filter((v) => clean(v) !== '');
-    if (!title) return { index, title, role: 'ignore', reason: 'No heading' };
-    const role = ROLES.find(([name, re]) => (name === 'phone' || !taken.has(name)) && re.test(key));
+    if (!key) return { index, title, role: 'ignore', reason: 'No heading' }; // also "%" and "#"
+    const role = ROLES.find(([, re]) => re.test(key));
+    if (role && role[0] !== 'phone' && (taken.has(role[0]) || (hasRoll && /symbol/.test(key)))) return { index, title, role: 'ignore', reason: 'Already have it' }; // a symbol number beside a roll number is not a mark
     if (role) { taken.add(role[0]); return { index, title, role: role[0] }; }
     if (key === 'grade') return { index, title, role: 'grade', values };
     if (NOT_SUBJECT.test(key)) return { index, title, role: 'ignore', reason: 'Not a subject' };

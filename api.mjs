@@ -1,6 +1,6 @@
 // The backend. Used by both `npm run dev` and `npm start`.
 // Data lives in ./data. A readable copy of each school's Excel files, logo and sign goes to Desktop/ResultPublicPro/Database.
-import { byCode, directory, searchDirectory } from './shared/directory.mjs';
+import { byCode, directory, entryFor, searchDirectory } from './shared/directory.mjs';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
@@ -127,7 +127,7 @@ const schoolRow = (id) => { const r = one('SELECT * FROM schools WHERE id=?', id
 
 function savePicture(v) {
   if (!v) return undefined;
-  if (/^\/images\/[\w-]+\.(png|jpg|webp)$/.test(v)) return v;
+  if (/^\/images\/[\w-]+\.(png|jpg|webp)$/.test(v)) return fs.existsSync(path.join(IMAGES, path.basename(v))) ? v : undefined; // replaced from another window
   const m = /^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/=]+)$/.exec(v);
   if (!m) throw fail(400, 'Please choose a PNG or JPG picture.');
   const name = `${randomUUID()}.${m[1] === 'jpeg' ? 'jpg' : m[1]}`;
@@ -138,7 +138,7 @@ function savePicture(v) {
 const MIN_SEARCH = 3, brief = (s) => ({ id: s.id, name: s.name, district: s.district, address: s.address, logoUrl: s.logoUrl });
 function searchSchools(q, ip) {
   const words = clean(q, 80).toLowerCase().split(' ').filter(Boolean), typed = words.join(' ');
-  if (typed.length < MIN_SEARCH) return [];
+  if (words.join('').length < MIN_SEARCH) return [];
   attempts(`search ${ip}`, 1500, 'Too many searches. Please try again after 15 minutes.').n++;
   const saved = all('SELECT * FROM schools').map(r => ({ ...JSON.parse(r.data), id: r.id }));
   return searchDirectory(saved, typed, brief);
@@ -173,8 +173,9 @@ function saveSchool(id, b) {
   for (const r of all('SELECT DISTINCT class, section FROM results WHERE school_id=? ORDER BY section', id)) { s.classes.push(r.class); if (r.section) s.sections[r.class] = [...new Set([...(s.sections[r.class] || []), r.section])]; }
   s.classes = sortClasses(new Set(s.classes)); s.optionalSubjects = lists(b.optionalSubjects);
   s.examTypes = [...new Set((b.examTypes || []).map((e) => clean(e, 60)).filter(Boolean).concat(all('SELECT DISTINCT exam FROM results WHERE school_id=?', id).map((r) => r.exam)))];
-  const isNew = !one('SELECT 1 FROM schools WHERE id=?', id);
+  const old = one('SELECT data FROM schools WHERE id=?', id), isNew = !old, before = old ? JSON.parse(old.data) : {};
   run('INSERT INTO schools (id, data, created) VALUES (?,?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data', id, JSON.stringify(s), Date.now());
+  for (const k of Object.keys(PICTURES)) if (before[k] && before[k] !== s[k]) fs.rmSync(path.join(IMAGES, path.basename(before[k])), { force: true }); // a replaced sign must not stay public
   log(isNew ? 'School added' : 'School updated', s.name);
   later(() => syncFolder(id));
   return { ...s, id };
@@ -190,6 +191,7 @@ export function grade(marks, full, pass) {
 function saveResults(b) {
   const school = schoolRow(b.schoolId), typed = clean(b.exam, 60), exam = school.examTypes.find((e) => e.toLowerCase() === typed.toLowerCase()) || typed, full = Number(b.full), pass = Number(b.pass);
   if (!exam) throw fail(400, 'Please choose the exam.');
+  if (!Array.isArray(b.rows)) throw fail(400, 'Bad request.');
   if (!(full > 0 && pass >= 0 && pass <= full)) throw fail(400, 'Pass marks must be between 0 and the full marks.');
   const put = db.prepare('INSERT OR REPLACE INTO results VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)'), moved = db.prepare("DELETE FROM results WHERE school_id=? AND class=? AND roll_key=? AND exam=? AND dob=? AND dob<>'' AND name=? AND section<>? AND (section='' OR ?='')"),
     other = db.prepare("SELECT name FROM results WHERE school_id=? AND class=? AND roll_key=? AND exam=? AND section=? AND name<>? AND (dob<>? OR dob='')"),
@@ -223,7 +225,7 @@ function saveResults(b) {
     db.exec('COMMIT');
   } catch (e) { db.exec('ROLLBACK'); throw e; }
   if (b.last) { log('Results uploaded', `${school.name}, ${exam}: ${Number(b.count) || b.rows.length} student results`); backupSoon(); }
-  return { ok: true };
+  return { ok: true, total: one('SELECT COUNT(*) n FROM results WHERE school_id=? AND exam=?', school.id, exam).n };
 }
 
 function findResults(b, ip) {
@@ -308,13 +310,14 @@ async function backupBeforeDelete() {
 async function saveExcel(req, q) {
   const school = schoolRow(q.get('school')), ext = path.extname(q.get('name') || '').toLowerCase();
   if (!['.xlsx', '.xls', '.csv'].includes(ext)) throw fail(400, 'Please choose an Excel or CSV file.');
-  const body = await read(req, 100e6);
+  const body = await read(req, 100e6); let folder = '';
   await later(async () => {
     const dir = await syncFolder(school.id), now = new Date();
     const stamp = `${now.toLocaleDateString('en-CA')} ${now.toTimeString().slice(0, 8).replaceAll(':', '')}`;
     await fsp.writeFile(path.join(dir, 'Excel', `${safeName(q.get('exam') || 'Result')} - ${stamp} - ${safeName(path.parse(q.get('name')).name)}${ext}`), body);
+    folder = path.join(dir, 'Excel');
   });
-  return { ok: true };
+  return { ok: true, folder }; // empty when the copy failed
 }
 
 // ---- Web ----
@@ -325,14 +328,18 @@ async function read(req, max) {
 }
 const json = async (req, max = 60e6) => { try { return JSON.parse((await read(req, max)).toString() || '{}') ?? {}; } catch (e) { throw e.status ? e : fail(400, 'Bad request.'); } };
 
+// One IPv6 home or phone owns a whole /64 of addresses, so the limits count that as one visitor.
+export const visitor = (ip = '') => { const a = ip.replace(/^::ffff:(?=\d+\.)/i, ''); return a.includes(':') ? a.split('::')[0].split(':').slice(0, 4).join(':') : a; };
 async function route(req, url) {
-  const p = url.pathname, m = req.method, ip = (process.env.TRUST_PROXY && req.headers['x-forwarded-for']?.split(',').at(-1).trim()) || req.socket.remoteAddress;
+  const p = url.pathname, m = req.method, ip = visitor((process.env.TRUST_PROXY && req.headers['x-forwarded-for']?.split(',').at(-1).trim()) || req.socket.remoteAddress);
   if (p === '/api/schools' && m === 'GET') return searchSchools(url.searchParams.get('q'), ip);
-  const schoolId = /^\/api\/schools\/([\w-]{1,64})$/.exec(p)?.[1];
+  let schoolId = /^\/api\/schools\/([\w-]{1,64})$/.exec(p)?.[1];
   if (schoolId && m === 'GET') {
     if (schoolId.startsWith('listing-')) {
       const entry = byCode.get(schoolId.slice('listing-'.length));
-      if (entry) return { ...brief(entry), id: schoolId, directoryId: entry.directoryId, directoryOnly: true, classes: [], sections: {}, students: 0 };
+      const linked = entry && all('SELECT * FROM schools').map((r) => ({ ...JSON.parse(r.data), id: r.id })).filter((s) => entryFor(s) === entry).sort((a, b) => !!b.directoryId - !!a.directoryId)[0];
+      if (linked) schoolId = linked.id; // an old link to the listing opens the school that has the results
+      else if (entry) return { ...brief(entry), id: schoolId, directoryId: entry.directoryId, directoryOnly: true, classes: [], sections: {}, students: 0 };
     }
     const s = schoolRow(schoolId);
     const students = one('SELECT COUNT(*) n FROM results WHERE school_id=?', s.id).n;
@@ -373,7 +380,7 @@ export async function api(req, res, next) {
     const file = name && path.join(IMAGES, name[1]);
     if (!file || !fs.existsSync(file)) { res.statusCode = 404; return res.end(); }
     res.writeHead(200, { 'Content-Type': `image/${name[2] === 'jpg' ? 'jpeg' : name[2]}`, 'Cache-Control': 'public, max-age=31536000, immutable', 'X-Content-Type-Options': 'nosniff' });
-    return fs.createReadStream(file).pipe(res);
+    return fs.createReadStream(file).on('error', () => res.destroy()).pipe(res); // deleted a moment ago
   }
   if (!url.pathname.startsWith('/api/') && url.pathname !== '/api') return next();
   let status = 200, body;

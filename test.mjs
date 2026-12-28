@@ -177,6 +177,27 @@ test('deleting keeps its own backup, and stops when none can be made', async () 
   await call('DELETE', '/api/admin/schools/keep');
 });
 test('two schools cannot look the same', async () => { assert.equal((await call('PUT', '/api/admin/schools/twin', { name: 'HIMALAYA / School', district: 'Kaski' })).status, 409); assert.equal((await call('PUT', '/api/admin/schools/s1', { name: 'Himalaya / School', district: 'Kaski', classes: ['10'] })).status, 200); });
+test('ranks, serial numbers and symbol numbers are not subjects; sheets, dashes and "45/50" are understood', async () => {
+  const { readExcel } = await import('./services/excel.ts'), XLSX = await import('xlsx');
+  const book = (sheets) => { const b = XLSX.utils.book_new(); for (const [n, rows] of Object.entries(sheets)) XLSX.utils.book_append_sheet(b, XLSX.utils.aoa_to_sheet(rows), n); return readExcel(new File([XLSX.write(b, { type: 'buffer', bookType: 'xlsx' })], 'a.xlsx')); };
+  const extra = ['%', '#', 'Rank in Class', 'Class Rank', 'Sr. No', 'No.', 'Regd. No', 'IEMIS Code', 'Total (500)', 'Symbol No', 'Position'];
+  const a = await book({ R: [['Symbol No', 'Roll No', 'Name', 'Class', 'Section', 'DOB', 'English', 'Music', ...extra.filter((x) => x !== 'Symbol No')], [900, 1, 'A', 'IX "B"', '-', '2067-04-12', '45/50', 'good', ...Array(10).fill(3)], [901, '-', 'B', '9', '', '2067-04-12', 40, 'fair', ...Array(10).fill(3)]] });
+  assert.deepEqual([a.subjects, a.notMarks, a.outOf, a.skipped, a.rows.map((r) => [r.roll, r.section, r.marks])], [['English'], ['Music'], [50], 1, [['1', '', { English: 45 }]]]);
+  assert.deepEqual(normalizeClass('IX "B"'), { name: '9', section: 'B' });
+  const two = await book({ '10 A': [['R.No', 'Name of the Student', 'DOB', 'Eng'], [1, 'A', '2067-04-12', 50]], '10 B': [['Roll', 'Name', 'DOB', 'Eng'], [1, 'B', '2067-04-13', 50]] });
+  assert.deepEqual([two.rows.map((r) => [r.class, r.section, r.name]), two.repeated], [[['10', 'A', 'A'], ['10', 'B', 'B']], []]);
+});
+test('replaced pictures go, old listing links open the school, and one IPv6 home is one visitor', async () => {
+  const { visitor } = await import('./api.mjs'), save = (o) => call('PUT', '/api/admin/schools/pic', { name: 'Nawalpur Academy', district: 'Nawalpur', classes: ['10'], ...o });
+  const a = (await save({ logoUrl: PNG, stampUrl: PNG })).body, b = (await save({ logoUrl: PNG, stampUrl: a.stampUrl })).body, code = async (u) => (await fetch(base + u)).status;
+  assert.deepEqual([await code(a.logoUrl), await code(b.logoUrl), await code(b.stampUrl), b.stampUrl], [404, 200, 200, a.stampUrl]);
+  assert.equal((await save({ logoUrl: a.logoUrl })).body.logoUrl, undefined, 'a form that still has the old picture does not leave a broken one');
+  assert.equal((await call('GET', '/api/schools/listing-480010014', undefined, null)).body.id, 'pic');
+  await call('DELETE', '/api/admin/schools/pic'); assert.equal((await call('GET', '/api/schools/listing-480010014', undefined, null)).body.directoryOnly, true);
+  assert.deepEqual((await call('GET', '/api/schools?q=a%20b', undefined, null)).body, [], 'a space is not a letter');
+  assert.equal(visitor('2001:db8:1:2:aaaa::1'), visitor('2001:db8:1:2:bbbb:1:2:3')); assert.notEqual(visitor('::ffff:10.0.0.1'), visitor('::ffff:10.0.0.2')); assert.equal(visitor(undefined), '');
+  assert.equal((await call('POST', '/api/admin/results', { schoolId: 's1', exam: 'Final', full: 100, pass: 35 })).status, 400);
+});
 test('the Excel reader names what is written twice', async () => {
   const { readExcel } = await import('./services/excel.ts');
   const r = await readExcel(new File(['Roll,Name,Class,Section,DOB,Science,Science\n5,A,10,A,2067-04-12,60,20\n05,B,X,a,2067-05-05,70,30\n5,C,10,B,2067-06-06,70,30\n'], 'a.csv'));

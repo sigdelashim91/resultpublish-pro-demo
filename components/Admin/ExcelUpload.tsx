@@ -8,17 +8,19 @@ import { Confirm, input, label } from './ui';
 export const EXAMS = ['First Term', 'Second Term', 'Third Term', 'Half Yearly', 'Final Examination', 'Annual Examination', 'Monthly Test', 'Class Test', 'Unit Test'];
 export interface Picked { file: File; data: ParsedExcel; exam: string; full: string; pass: string; }
 
+const studentsIn = (d: ParsedExcel) => `${d.rows.length.toLocaleString('en-IN')} ${d.rows.length === 1 ? 'student' : 'students'}`;
 export async function sendResults(schoolId: string, p: Picked, onProgress?: (n: number) => void) {
-  await storageService.saveResults({ schoolId, exam: p.exam.trim(), full: Number(p.full), pass: Number(p.pass), rows: p.data.rows }, onProgress);
-  await storageService.saveExcel(schoolId, p.exam.trim(), p.file); // the copy on the Desktop
+  const total = await storageService.saveResults({ schoolId, exam: p.exam.trim(), full: Number(p.full), pass: Number(p.pass), rows: p.data.rows }, onProgress);
+  return [`${studentsIn(p.data)} saved.`, total > p.data.rows.length && `${p.exam.trim()} now has ${total.toLocaleString('en-IN')} students, because those from earlier uploads stay. To remove them, delete the exam under Upload Excel, then upload the full file.`, 'You can now search them on the website.'].filter(Boolean).join(' ');
 }
-export const problemWith = (p: Picked | null) => !p ? '' : p.data.unreadable.length ? `These marks cannot be read: ${p.data.unreadable.slice(0, 5).join(', ')}${p.data.unreadable.length > 5 ? ` and ${p.data.unreadable.length - 5} more` : ''}. Correct them in Excel, then choose the file again.` : !p.exam.trim() ? 'Please choose the exam for this Excel file.' : !(Number(p.full) > 0) || p.pass === '' || Number(p.pass) > Number(p.full) ? 'Pass marks must be between 0 and the full marks.' : p.data.highest > Number(p.full) ? `The file has a mark of ${p.data.highest}, above the full marks of ${p.full}.` : '';
+export const problemWith = (p: Picked | null) => !p ? '' : p.data.unreadable.length ? `These marks cannot be read: ${p.data.unreadable.slice(0, 5).join(', ')}${p.data.unreadable.length > 5 ? ` and ${p.data.unreadable.length - 5} more` : ''}. Correct them in Excel, then choose the file again.` : !p.exam.trim() ? 'Please choose the exam for this Excel file.' : !(Number(p.full) > 0) || p.pass === '' || Number(p.pass) > Number(p.full) ? 'Pass marks must be between 0 and the full marks.' : p.data.outOf.some((n) => n !== Number(p.full)) ? `The file has marks out of ${p.data.outOf.join(' and ')}, but the full marks here are ${p.full}.` : p.data.highest > Number(p.full) ? `The file has a mark of ${p.data.highest}, above the full marks of ${p.full}.` : '';
 
 const warnings = (d: ParsedExcel) => [
   d.noDob > 0 && `No readable date of birth, so they cannot open their result. Students: ${d.noDob}.`,
   d.skipped > 0 && `Left out, no roll number or class. Rows: ${d.skipped}.`,
   d.noMarks > 0 && `Left out, no marks at all. Students: ${d.noMarks}.`,
   d.asAbsent > 0 && `Written as A, saved as absent. Marks: ${d.asAbsent}. If A is a grade, write the mark instead.`,
+  d.notMarks.length > 0 && `Columns left out, most cells are not marks: ${d.notMarks.join(', ')}.`,
   d.repeated.length > 0 && `Written more than once, only the last one is saved: ${d.repeated.slice(0, 5).join(', ')}${d.repeated.length > 5 ? ` and ${d.repeated.length - 5} more` : ''}.`,
 ].filter(Boolean) as string[];
 
@@ -41,7 +43,7 @@ export const ExcelPicker = ({ value, onChange, school }: { value: Picked | null;
         </label>
       ) : (
         <div className="border border-gray-500 rounded p-4 space-y-4">
-          <div className="flex items-start gap-3"><FileSpreadsheet strokeWidth={1.5} className="text-emerald-800 shrink-0 mt-0.5" size={18} /><div className="min-w-0 flex-grow"><p className="font-semibold break-words">{value.file.name}</p><p className="text-sm text-gray-600">{value.data.rows.length.toLocaleString('en-IN')} students. Subjects: {value.data.subjects.join(', ')}</p></div><button type="button" onClick={() => onChange(null)} aria-label="Remove file" className="p-2 -m-1 rounded text-gray-600 hover:bg-gray-200"><X strokeWidth={1.5} size={18} /></button></div>
+          <div className="flex items-start gap-3"><FileSpreadsheet strokeWidth={1.5} className="text-emerald-800 shrink-0 mt-0.5" size={18} /><div className="min-w-0 flex-grow"><p className="font-semibold break-words">{value.file.name}</p><p className="text-sm text-gray-600">{studentsIn(value.data)}. Subjects: {value.data.subjects.join(', ')}</p></div><button type="button" onClick={() => onChange(null)} aria-label="Remove file" className="p-2 -m-1 rounded text-gray-600 hover:bg-gray-200"><X strokeWidth={1.5} size={18} /></button></div>
           {warnings(value.data).length > 0 && <ul className="text-sm text-amber-800 bg-amber-50 border border-amber-500/30 rounded p-3 space-y-1">{warnings(value.data).map((w) => <li key={w}>{w}</li>)}</ul>}
           <div className="grid sm:grid-cols-[2fr_1fr_1fr] gap-3">
             <div><label className={label} htmlFor="exam">Exam</label><input id="exam" list="exams" className={input} placeholder="Choose or type" value={value.exam} onChange={(e) => onChange({ ...value, exam: e.target.value })} /><datalist id="exams">{names.map((n) => <option key={n} value={n} />)}</datalist></div>
@@ -61,7 +63,7 @@ const ExcelUpload = ({ data, reload }: { data: AdminData; reload: () => Promise<
   const send = async () => {
     if (!picked || problem) return setNote({ ok: false, text: problem });
     setNote(null); setProgress(0);
-    try { await sendResults(id, picked, setProgress); setNote({ ok: true, text: `${picked.data.rows.length.toLocaleString('en-IN')} students saved. You can now search them on the website.` }); setPicked(null); await reload(); } catch (e) { setNote({ ok: false, text: (e as Error).message }); }
+    try { setNote({ ok: true, text: await sendResults(id, picked, setProgress) }); setPicked(null); await reload(); } catch (e) { setNote({ ok: false, text: (e as Error).message }); }
     setProgress(null);
   };
   return (
