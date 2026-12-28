@@ -203,12 +203,18 @@ function seedState(): DemoState {
   };
 }
 
+let memoryState: DemoState | null = null;
+
 function loadState(): DemoState {
+  if (memoryState) return memoryState;
   try {
     const raw = localStorage.getItem(STORE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as DemoState;
-      if (Array.isArray(parsed.schools) && Array.isArray(parsed.results)) return parsed;
+      if (Array.isArray(parsed.schools) && Array.isArray(parsed.results)) {
+        memoryState = parsed;
+        return parsed;
+      }
     }
   } catch { /* ignore storage errors */ }
   const initial = seedState();
@@ -217,9 +223,10 @@ function loadState(): DemoState {
 }
 
 function saveState(state: DemoState) {
+  memoryState = state;
   try {
     localStorage.setItem(STORE_KEY, JSON.stringify(state));
-  } catch { /* ignore quota errors */ }
+  } catch { /* keep in memory even if localStorage quota is exceeded */ }
 }
 
 const brief = (s: Partial<School> & { id?: string; name: string; district: string; address: string }) => ({
@@ -527,6 +534,8 @@ export const storageService = {
     if (!school.examTypes.includes(exam)) school.examTypes.push(exam);
     state.logs.unshift({ id: Date.now(), action: 'Results uploaded', details: `${school.name}, ${exam}: ${newRecords.length} student results`, timestamp: now, type: 'success' });
     saveState(state);
+    const totalForSchool = state.results.filter((r) => r.schoolId === school.id).length;
+    known.set(school.id, { ...school, students: totalForSchool });
     onProgress?.(1);
   },
 

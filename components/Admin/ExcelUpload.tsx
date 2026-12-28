@@ -53,7 +53,7 @@ const ExcelUpload = ({ data, reload }: { data: AdminData; reload: () => Promise<
   const send = async () => {
     if (!picked || problem) return setNote({ ok: false, text: problem });
     setNote(null); setProgress(0);
-    try { await sendResults(id, picked, setProgress); setNote({ ok: true, text: `${picked.data.rows.length.toLocaleString('en-IN')} students saved. The Excel file is also in the ResultPublicPro folder on your Desktop.` }); setPicked(null); await reload(); } catch (e) { setNote({ ok: false, text: (e as Error).message }); }
+    try { await sendResults(id, picked, setProgress); setNote({ ok: true, text: `${picked.data.rows.length.toLocaleString('en-IN')} students saved. You can now search them on the website.` }); setPicked(null); await reload(); } catch (e) { setNote({ ok: false, text: (e as Error).message }); }
     setProgress(null);
   };
   return (
