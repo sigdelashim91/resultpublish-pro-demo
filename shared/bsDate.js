@@ -18,10 +18,5 @@ export function adToBs(date) {
   const [y, m, d] = date.split('-').map(Number);
   try { const bs = new NepaliDate(new Date(y, m - 1, d)); return text(bs.getYear(), bs.getMonth() + 1, bs.getDate()); } catch { return null; }
 }
-export const showBs = (date) => (date && Number(date.slice(0, 4)) < BS_FROM ? adToBs(date) || date : date);
 // Every way the school may have written this birthday.
 export const sameDay = (date) => [...new Set([date, Number(date.slice(0, 4)) >= BS_FROM ? bsToAd(date) : adToBs(date)].filter(Boolean))];
-export function todayBs() {
-  const [y, m, d] = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kathmandu' }).format(new Date()).split('-').map(Number);
-  return adToBs(text(y, m, d));
-}

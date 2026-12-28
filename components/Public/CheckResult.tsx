@@ -58,18 +58,20 @@ const CheckResult = () => {
   const [error, setError] = useState(''), [busy, setBusy] = useState(false), [found, setFound] = useState<{ school: School; results: StudentResult[] } | null>(null), [exam, setExam] = useState(0);
   useEffect(() => { storageService.getSchool(schoolId!).then(setSchool, (e) => { if (e.status === 404) navigate('/', { replace: true }); else setError(e.message); }); }, [schoolId, navigate]);
 
+  useEffect(() => { const back = () => setFound(null); window.addEventListener('popstate', back); return () => window.removeEventListener('popstate', back); }, []); // Back from a result returns to the filled-in form
+
   const submit = async (e: React.FormEvent) => {
     e.preventDefault(); setError('');
     if (!f.class) return setError('Please choose the class.');
     setBusy(true);
-    try { const answer = await storageService.findResult({ schoolId: schoolId!, ...f }); withTransition(() => { flushSync(() => { setFound(answer); setExam(0); }); window.scrollTo({ top: 0, behavior: 'instant' }); }); } catch (err: any) { setError(err.message); }
+    try { const answer = await storageService.findResult({ schoolId: schoolId!, ...f }); history.pushState(history.state, ''); withTransition(() => { flushSync(() => { setFound(answer); setExam(0); }); window.scrollTo({ top: 0, behavior: 'instant' }); }); } catch (err: any) { setError(err.message); }
     setBusy(false);
   };
 
 
   if (found) return (
     <div className="page print-flat" key="found">
-      <Stage title="Result" trail={[{ to: '/', text: 'Home' }, { onClick: () => withTransition(() => flushSync(() => setFound(null))), text: found.school.name }, { text: 'Result' }]} className="short">
+      <Stage title="Result" trail={[{ to: '/', text: 'Home' }, { onClick: () => history.back(), text: found.school.name }, { text: 'Result' }]} className="short">
         <Answer key={exam} r={found.results[exam]} garland={look === 'hills'} exams={found.results.length > 1 && <label className="exams">Exam <select value={exam} onChange={(e) => setExam(+e.target.value)}>{found.results.map((r, i) => <option key={r.id} value={i}>{r.examType}</option>)}</select></label>} />
       </Stage>
       <section id="marksheet" aria-label="Marksheet" className="paper print-flat"><ResultCard key={exam} result={found.results[exam]} school={found.school} /></section>
@@ -103,7 +105,7 @@ const CheckResult = () => {
               <div className="picks thin-scroll">{school.classes.map((c) => <label key={c} className="pick"><input type="radio" name="class" value={c} checked={f.class === c} onChange={() => setF({ ...f, class: c, section: '' })} /><span>{c}</span></label>)}</div>
             </fieldset>
             {sections.length > 0 && <div><label className="field-label" htmlFor="section">Section (optional)</label><select id="section" className="field" value={f.section} onChange={(e) => setF({ ...f, section: e.target.value })}><option value="">Choose section</option>{sections.map((s) => <option key={s}>{s}</option>)}</select></div>}
-            <div><label className="field-label" htmlFor="roll">Roll number</label><input id="roll" type="text" inputMode="numeric" pattern="[1-9][0-9]*" title="Roll number starts from 1" required placeholder="101" autoComplete="off" className="field tabular-nums" value={f.roll} onChange={(e) => setF({ ...f, roll: e.target.value.replace(/\D/g, '').replace(/^0+/, '') })} /></div>
+            <div><label className="field-label" htmlFor="roll">Roll number</label><input id="roll" type="text" maxLength={30} required placeholder="101" autoComplete="off" className="field tabular-nums" value={f.roll} onChange={(e) => setF({ ...f, roll: e.target.value })} /></div>
             <div><label className="field-label" htmlFor="dob">Date of birth, BS or AD</label><input id="dob" type="text" inputMode="tel" required placeholder="2067-04-12" autoComplete="off" className="field tabular-nums" value={f.dob} onChange={(e) => setF({ ...f, dob: e.target.value })} /></div>
             {error && <p role="alert" className="problem"><AlertTriangle size={18} strokeWidth={1.5} className="shrink-0 mt-0.5" />{error}</p>}
             <button disabled={busy} className="btn btn-big w-full">{busy ? 'Checking…' : 'See result'}</button>

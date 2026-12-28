@@ -102,6 +102,22 @@ test('contact links: checked, tidied and public', async () => {
 test('Gaindakot is found however it is spelled', async () => {
   for (const q of ['Gaindakot', 'Gaidakot', 'गैंडाकोट', 'गैँडाकोट', 'गैडाकोट']) assert.ok((await call('GET', `/api/schools?q=${encodeURIComponent(q)}`, undefined, null)).body.length > 0, q);
 });
+test('one bad address does not stop the server', async () => {
+  const status = await new Promise((ok, no) => http.get({ port: server.address().port, path: '//' }, (r) => { r.resume(); ok(r.statusCode); }).on('error', no)); assert.equal(status, 400);
+  assert.equal((await call('GET', '/api/look', undefined, null)).status, 200);
+});
+test('a student uploaded again with a section replaces the old row; another student with that roll stays', async () => {
+  const up = (rows) => call('POST', '/api/admin/results', { schoolId: 's1', exam: 'Again', full: 100, pass: 35, rows, last: true }), one = { roll: 50, class: '8', dob: '2068-01-05', marks: { A: 40 } };
+  await up([one, { ...one, dob: '2068-02-06' , section: 'B' }]); await up([{ ...one, section: 'A', marks: { A: 90 } }]);
+  const r = await find({ class: '8', roll: '५०', dob: '2068-01-05' }); assert.deepEqual([r.status, r.body.results.length, r.body.results[0].percentage, r.body.results[0].classTotal], [200, 1, 90, 2]);
+  assert.equal((await find({ class: '8', roll: '50', dob: '2068-02-06' })).status, 200);
+});
+test('made-up schools do not count as tries, so they cannot clear the login lock', async () => { for (let i = 0; i < 12; i++) assert.equal((await find({ schoolId: 'nobody', roll: '1' })).status, 404); });
+test('the Excel reader names what is written twice', async () => {
+  const { readExcel } = await import('./services/excel.ts');
+  const r = await readExcel(new File(['Roll,Name,Class,Section,DOB,Science,Science\n5,A,10,A,2067-04-12,60,20\n05,B,X,a,2067-05-05,70,30\n5,C,10,B,2067-06-06,70,30\n'], 'a.csv'));
+  assert.deepEqual([r.rows.length, r.repeated], [3, ['subject Science', 'roll 5 in class 10 A']]);
+});
 test('images cannot reach other files; deleting works', async () => {
   assert.equal((await fetch(`${base}/images/..%2Fresults.sqlite`)).status, 404); assert.equal((await fetch(`${base}/images/results.sqlite`)).status, 404);
   assert.equal((await call('DELETE', '/api/admin/schools/s1')).status, 200); assert.equal((await find({})).status, 404); assert.equal((await call('GET', '/api/admin')).body.schools.length, 1);

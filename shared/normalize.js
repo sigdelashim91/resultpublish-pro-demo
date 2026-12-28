@@ -3,7 +3,6 @@
 export const CLASSES = ['Nursery', 'LKG', 'UKG', 'KG', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12'];
 const place = (c) => (CLASSES.indexOf(c) + 1 || 99);
 export const sortClasses = (list) => [...list].sort((a, b) => place(a) - place(b));
-export const EXAM_TYPES = ['Annual exam', 'Half yearly', 'First term', 'Second term', 'Third term', 'Monthly test', 'Class test', 'Yearly'];
 
 const PLAIN = /^[!-~]*$/; // most cells: nothing to tidy
 const ascii = (v) => {
@@ -147,11 +146,4 @@ export function detectDobOrder(values) {
     if (x) { if (+x[2] > 12) mdy++; else if (+x[1] > 12) dmy++; }
   }
   return mdy > dmy ? 'mdy' : 'dmy';
-}
-
-export function suggestFullMarks(values, fallback = 100) {
-  const max = Math.max(0, ...values.map(parseMark).filter((m) => typeof m === 'number'));
-  if (!max) return fallback;
-  if (max > fallback) return Math.ceil(max / 50) * 50;
-  return fallback;
 }

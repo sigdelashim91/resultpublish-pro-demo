@@ -187,15 +187,16 @@ function saveResults(b) {
   const school = schoolRow(b.schoolId), exam = clean(b.exam, 60), full = Number(b.full), pass = Number(b.pass);
   if (!exam) throw fail(400, 'Please choose the exam.');
   if (!(full > 0 && pass >= 0 && pass <= full)) throw fail(400, 'Pass marks must be between 0 and the full marks.');
-  const put = db.prepare('INSERT OR REPLACE INTO results VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)'), now = Date.now(), found = {};
+  const put = db.prepare('INSERT OR REPLACE INTO results VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)'), moved = db.prepare("DELETE FROM results WHERE school_id=? AND class=? AND roll_key=? AND exam=? AND dob=? AND dob<>'' AND name=? AND section<>?"), now = Date.now(), found = {};
   db.exec('BEGIN');
   try {
     for (const r of b.rows) {
       const cls = normalizeClass(r.class), section = normalizeSection(r.section) || cls.section.slice(0, 10), key = rollKey(r.roll);
       if (!cls.name || !key) continue;
       const marks = Object.fromEntries(Object.entries(r.marks || {}).map(([k, v]) => [clean(k, 60), typeof v === 'number' && Number.isFinite(v) ? v : v === 'F' ? 'F' : 'ABS']));
-      const g = grade(marks, full, pass);
-      put.run(school.id, cls.name, key, section, exam, clean(r.roll, 30), clean(r.name, 120), normalizeDob(r.dob), JSON.stringify(marks), full, pass, g.total, g.percentage, g.passed, now);
+      const g = grade(marks, full, pass), dob = normalizeDob(r.dob), name = clean(r.name, 120);
+      moved.run(school.id, cls.name, key, exam, dob, name, section); // the same student, uploaded before with another section or none
+      put.run(school.id, cls.name, key, section, exam, clean(r.roll, 30), name, dob, JSON.stringify(marks), full, pass, g.total, g.percentage, g.passed, now);
       (found[cls.name] ??= new Set()).add(section);
     }
     // Classes and sections in the file join the school, so parents can always pick them.
@@ -218,8 +219,8 @@ function findResults(b, ip) {
   const cls = normalizeClass(b.class).name, key = rollKey(b.roll), section = normalizeSection(b.section), dob = normalizeDob(b.dob);
   if (!cls || !key) throw fail(400, 'Please choose the class and write the roll number.');
   if (!dob) throw fail(400, 'Please write the date of birth as year-month-day, for example 2065-04-12.');
-  const wide = attempts(`all ${ip}`, 300), t = attempts(`${ip} ${b.schoolId} ${cls} ${key}`, 8); // many families share one mobile network
-  const school = schoolRow(String(b.schoolId));
+  const school = schoolRow(String(b.schoolId)); // first, so made-up schools cannot fill the list of tries
+  const wide = attempts(`all ${ip}`, 3000), t = attempts(`${ip} ${school.id} ${cls} ${key}`, 8); // many families share one mobile network
   const days = sameDay(dob);
   const rows = all(`SELECT * FROM results WHERE school_id=? AND class=? AND roll_key=? AND dob IN (${days.map(() => '?')}) ORDER BY uploaded DESC`, school.id, cls, key, ...days)
     .filter((r) => !section || !r.section || r.section === section);
@@ -273,10 +274,12 @@ async function syncFolder(id) {
   return dir;
 }
 let timer;
-function backupSoon() { // one clean copy of the whole database, never the live file, which syncing could damage
+// One clean copy of the whole database a day, never the live file, which syncing could damage. Deleting makes no copy, so the last one still holds what was deleted.
+// shortcut: old copies are never removed, delete some by hand if the disk fills
+function backupSoon() {
   clearTimeout(timer);
   timer = setTimeout(() => later(async () => {
-    const dir = path.join(FILES, 'Backup'), to = path.join(dir, 'results-backup.sqlite');
+    const dir = path.join(FILES, 'Backup'), to = path.join(dir, `results-${new Date().toLocaleDateString('en-CA')}.sqlite`);
     await fsp.mkdir(dir, { recursive: true });
     await fsp.rm(`${to}.new`, { force: true });
     db.prepare('VACUUM INTO ?').run(`${to}.new`);
@@ -332,14 +335,14 @@ async function route(req, url) {
     if (p === '/api/admin/excel' && m === 'POST') return saveExcel(req, url.searchParams);
     const id = /^\/api\/admin\/schools\/([\w-]+)$/.exec(p)?.[1];
     if (id && m === 'PUT') return saveSchool(id, await json(req));
-    if (id && m === 'DELETE') { const s = schoolRow(id); run('DELETE FROM results WHERE school_id=?', id); run('DELETE FROM schools WHERE id=?', id); log('School deleted', s.name, 'warning'); backupSoon(); return { ok: true }; }
-    if (p === '/api/admin/exam' && m === 'DELETE') { const s = schoolRow(url.searchParams.get('school')), exam = url.searchParams.get('exam'); run('DELETE FROM results WHERE school_id=? AND exam=?', s.id, exam); log('Results deleted', `${s.name}, ${exam}`, 'warning'); backupSoon(); return { ok: true }; }
+    if (id && m === 'DELETE') { const s = schoolRow(id); run('DELETE FROM results WHERE school_id=?', id); run('DELETE FROM schools WHERE id=?', id); log('School deleted', s.name, 'warning'); return { ok: true }; }
+    if (p === '/api/admin/exam' && m === 'DELETE') { const s = schoolRow(url.searchParams.get('school')), exam = url.searchParams.get('exam'); run('DELETE FROM results WHERE school_id=? AND exam=?', s.id, exam); log('Results deleted', `${s.name}, ${exam}`, 'warning'); return { ok: true }; }
   }
   throw fail(404, 'Not found.');
 }
 
 export async function api(req, res, next) {
-  const url = new URL(req.url, 'http://x');
+  let url; try { url = new URL(req.url, 'http://x'); } catch { res.statusCode = 400; return res.end(); }
   if (url.pathname.startsWith('/images/')) {
     const name = /^\/images\/([\w-]+\.(png|jpg|webp))$/.exec(url.pathname);
     const file = name && path.join(IMAGES, name[1]);
