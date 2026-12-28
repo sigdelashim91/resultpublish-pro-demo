@@ -21,10 +21,22 @@ const ResultCard: React.FC<ResultCardProps> = ({ result, school }) => {
     const fix = document.head.appendChild(Object.assign(document.createElement('style'), { textContent: 'body > div > img { display: inline !important; }' }));
     try {
       const [{ default: html2canvas }, { default: jsPDF }] = await Promise.all([import('html2canvas'), import('jspdf')]);
+      const words: { text: string; x: number; y: number; w: number; h: number }[] = [];
       const canvas = await html2canvas(marksheetRef.current, { scale: 2, useCORS: true, logging: false, backgroundColor: '#ffffff', windowWidth: 1280,
-        onclone: (_doc, el) => { Object.assign(el.style, { width: '900px', maxWidth: 'none', boxShadow: 'none', border: 'none', minHeight: '1272px' }); let p = el.parentElement; while (p) { p.style.maxWidth = 'none'; p.style.overflow = 'visible'; p = p.parentElement; } } });
+        onclone: (_doc, el) => { Object.assign(el.style, { width: '900px', maxWidth: 'none', boxShadow: 'none', border: 'none', minHeight: '1272px' }); let p = el.parentElement; while (p) { p.style.maxWidth = 'none'; p.style.overflow = 'visible'; p = p.parentElement; }
+          const doc = el.ownerDocument, box = el.getBoundingClientRect(), walk = doc.createTreeWalker(el, NodeFilter.SHOW_TEXT), range = doc.createRange();
+          while (walk.nextNode()) for (const m of walk.currentNode.nodeValue!.matchAll(/\S+/g)) {
+            range.setStart(walk.currentNode, m.index); range.setEnd(walk.currentNode, m.index + m[0].length);
+            const r = range.getBoundingClientRect(); words.push({ text: m[0], x: r.left - box.left, y: r.top - box.top, w: r.width, h: r.height });
+          } } });
       const pdf = new jsPDF('p', 'mm', 'a4'), ratio = Math.min(210 / canvas.width, 297 / canvas.height);
       pdf.addImage(canvas.toDataURL('image/jpeg', 0.92), 'JPEG', (210 - canvas.width * ratio) / 2, 0, canvas.width * ratio, canvas.height * ratio);
+      // The page is a picture, so the same words go on it unseen, to select and search. shortcut: English letters only, Nepali needs a font inside the PDF
+      const mm = ratio * 2, left = (210 - canvas.width * ratio) / 2;
+      for (const { text, x, y, w, h } of words) if (w && /^[ -~]+$/.test(text)) {
+        pdf.setFontSize(h / 1.7 * mm * 72 / 25.4); // a line of this font is 1.7 times its size
+        pdf.text(`${text} `, left + x * mm, (y + h * 0.6) * mm, { renderingMode: 'invisible', horizontalScale: w * mm / pdf.getTextWidth(text) });
+      }
       pdf.save(`${result.name || result.roll} ${result.examType}.pdf`.replace(/[\\/:*?"<>|]+/g, ' '));
     } catch (err) { console.error(err); alert('The PDF could not be made. Please use Print and choose Save as PDF.'); }
     fix.remove();
@@ -57,9 +69,10 @@ const ResultCard: React.FC<ResultCardProps> = ({ result, school }) => {
       </div>
       <div 
         ref={marksheetRef}
-        className={`sheet bg-white w-full p-4 md:p-14 border border-gray-300 relative text-gray-800 flex flex-col ${school.marksheetTemplate === 'FORMAL' ? 'outline outline-4 -outline-offset-[14px]' : ''}`}
-        style={{ outlineColor: school.themeColor }}
+        className="sheet bg-white w-full p-4 md:p-14 border border-gray-300 relative text-gray-800 flex flex-col"
       >
+        {/* a border, because html2canvas does not draw outlines */}
+        {school.marksheetTemplate === 'FORMAL' && <div className="absolute inset-1 border-2 md:inset-[10px] md:border-4 pointer-events-none" style={{ borderColor: school.themeColor }} />}
         {hasCustomBg && (
              <div className="absolute inset-0 z-0">
                  <img src={school.customTemplateUrl} className="w-full h-full object-cover" alt="Background Template" />
@@ -186,10 +199,11 @@ const ResultCard: React.FC<ResultCardProps> = ({ result, school }) => {
                 ))}
             </div>
             <div className="mt-auto flex justify-between items-end px-2 md:px-8 relative z-10 pb-4">
-                <div className="text-center">
+                <div className="text-center relative">
                      <div className="w-20 md:w-40 border-b md:border-b-2 border-gray-800 mb-1 md:mb-2"></div>
                      <p className="text-xs md:text-sm font-semibold text-gray-700">Class teacher</p>
-                     <p className="text-xs md:text-xs text-gray-500 mt-0.5">Date: {new Date(result.uploadedAt).toLocaleDateString()}</p>
+                     {/* hangs below, so both signature lines stay level */}
+                     <p className="text-[10px] md:text-xs text-gray-500 mt-0.5 absolute top-full left-1/2 -translate-x-1/2 whitespace-nowrap">Date: {new Date(result.uploadedAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Kathmandu' })}</p>
                 </div>
                 
                 <div className="text-center flex flex-col items-center relative">

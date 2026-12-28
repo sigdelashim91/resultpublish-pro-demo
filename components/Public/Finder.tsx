@@ -1,4 +1,5 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
+import { useLocation } from 'react-router-dom';
 import { School } from '../../types';
 import { storageService } from '../../services/storage';
 import { Logo, placeOf } from './Logo';
@@ -28,13 +29,19 @@ const Finder = () => {
         listBox.scrollTop = item.offsetTop + item.offsetHeight - listBox.clientHeight;
     }
   }, [at, shown, id]);
-  const note = !open || !typed ? '' : !enough ? 'Keep typing, at least 3 letters' : error || (found && !found.length ? 'No school found. Check the spelling, or try the town.' : '');
+  const gone = useLocation().state?.gone;
+  const note = !typed && gone ? 'That school is no longer on this site. Search for it again.' : !open || !typed ? '' : !enough ? 'Keep typing, at least 3 letters' : error || (found && !found.length ? 'No school found. Check the spelling, or try the town.' : '');
   const keys = (e: React.KeyboardEvent) => {
     if (e.key === 'Escape') setOpen(false);
     else if (list.length && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) { e.preventDefault(); setOpen(true); setAt((at + (e.key === 'ArrowDown' ? 1 : list.length - 1)) % list.length); }
   };
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault(); if (shown && list[at]) return go(list[at]);
+    setOpen(true); box.current?.focus();
+    if (enough && !found) { const only = await storageService.searchSchools(typed).catch(() => []); if (only.length === 1) go(only[0]); } // Enter was faster than the list
+  };
   return (
-    <form className="finder" role="search" onSubmit={(e) => { e.preventDefault(); if (shown && list[at]) go(list[at]); else { setOpen(true); box.current?.focus(); } }} onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setOpen(false); }}>
+    <form className="finder" role="search" onSubmit={submit} onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setOpen(false); }}>
       <label htmlFor={id} className="field-label">Which school?</label>
       <div className="finder-row">
         <input ref={box} id={id} className="field" placeholder="School, town or code" role="combobox" aria-expanded={shown} aria-controls={`${id}l`} aria-describedby={`${id}n`} aria-autocomplete="list" aria-activedescendant={shown ? `${id}${at}` : undefined} autoComplete="off" value={text} onChange={(e) => { if (e.target.value.trim() !== typed) setFound(undefined); setAt(0); setError(''); setText(e.target.value); setOpen(true); }} onFocus={() => setOpen(true)} onKeyDown={keys} />

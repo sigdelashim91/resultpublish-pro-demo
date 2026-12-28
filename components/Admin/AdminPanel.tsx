@@ -49,38 +49,41 @@ const VIEWS = [['DASH', 'Dashboard', BarChart3], ['SCHOOLS', 'Manage Schools', G
 const AdminPanel = () => {
   const [open, setOpen] = useState(!!session.get()), [view, setView] = useState<string>('DASH'), [data, setData] = useState<AdminData>(), [error, setError] = useState(''), [moved, setMoved] = useState(0);
   const load = useCallback(async () => { try { setData(await storageService.getAdmin()); setError(''); } catch (e) { setError((e as Error).message); } }, []);
-  useEffect(() => { const out = () => { setOpen(false); setData(undefined); }; window.addEventListener('rp-logout', out); return () => window.removeEventListener('rp-logout', out); }, []);
+  useEffect(() => { const out = () => setOpen(false); window.addEventListener('rp-logout', out); return () => window.removeEventListener('rp-logout', out); }, []);
   useEffect(() => {
     if (!open) return;
     (async () => { await load(); try { const n = await moveOldData((await storageService.getAdmin()).schools); if (n) { setMoved(n); await load(); } } catch (e) { setError(`Schools saved in this browser could not be copied: ${(e as Error).message}`); } })();
   }, [open, load]);
   useEffect(() => { document.title = 'Admin | ResultPublish Pro'; }, []);
-  if (!open) return <Entry onDone={() => setOpen(true)} />;
+  const leave = () => storageService.logout().then(() => { setOpen(false); setData(undefined); });
   const title = VIEWS.find(([k]) => k === view)![1];
-  return (
-    <div className="admin min-h-screen bg-white text-gray-900 md:grid md:grid-cols-[14rem_minmax(0,1fr)]">
+  if (!open && !data) return <Entry onDone={() => setOpen(true)} />;
+  return (<>
+    {!open && <Entry onDone={() => setOpen(true)} />}
+    <div hidden={!open} className="admin min-h-screen bg-white text-gray-900 md:grid md:grid-cols-[14rem_minmax(0,1fr)]">
       <aside className="bg-gray-100 md:sticky md:top-0 md:h-screen md:border-r border-gray-300 flex flex-col">
         <div className="flex items-center justify-between px-4 h-14 md:h-16">
           <span className="font-semibold text-lg flex items-center gap-2">Admin Panel</span>
-          <span className="md:hidden flex"><Link to="/" aria-label="View website" className="p-3 text-gray-600"><HomeIcon strokeWidth={1.5} size={18} /></Link><button aria-label="Logout" onClick={() => storageService.logout().then(() => setOpen(false))} className="p-3 text-red-800"><LogOut strokeWidth={1.5} size={18} /></button></span>
+          <span className="md:hidden flex"><Link to="/" aria-label="View website" className="p-3 text-gray-600"><HomeIcon strokeWidth={1.5} size={18} /></Link><button aria-label="Logout" onClick={leave} className="p-3 text-red-800"><LogOut strokeWidth={1.5} size={18} /></button></span>
         </div>
         <nav aria-label="Admin" className="flex md:flex-col gap-0.5 px-2 pb-2 md:p-3 overflow-x-auto no-scrollbar md:flex-grow">
           {VIEWS.map(([k, name, Icon]) => <button key={k} onClick={() => setView(k)} aria-current={view === k ? 'page' : undefined} className={`shrink-0 h-11 md:h-9 px-3 rounded flex items-center gap-2.5 text-sm font-medium whitespace-nowrap transition ${view === k ? 'bg-gray-300 text-gray-900 ' : 'text-gray-600 hover:bg-gray-200'}`}><Icon strokeWidth={1.5} size={18} /> {name}</button>)}
         </nav>
         <div className="hidden md:block p-3 border-t border-gray-300 text-sm">
           <Link to="/" className="h-11 px-3 rounded flex items-center gap-2.5 text-gray-600 hover:bg-gray-200"><HomeIcon strokeWidth={1.5} size={18} /> View website</Link>
-          <button onClick={() => storageService.logout().then(() => setOpen(false))} className="w-full h-11 px-3 rounded flex items-center gap-2.5 text-red-800 hover:bg-red-500/10"><LogOut strokeWidth={1.5} size={18} /> Logout</button>
+          <button onClick={leave} className="w-full h-11 px-3 rounded flex items-center gap-2.5 text-red-800 hover:bg-red-500/10"><LogOut strokeWidth={1.5} size={18} /> Logout</button>
         </div>
       </aside>
       <main className="p-4 md:p-8 min-w-0 max-w-6xl w-full">
         <h1 className="text-3xl font-medium mb-6">{title}</h1>
         {error && <p role="alert" className="mb-4 p-3 rounded bg-red-50 border border-red-500/40 text-red-800 text-sm">{error}</p>}
         {moved > 0 && <p role="status" className="mb-4 p-3 rounded bg-emerald-50 border border-emerald-500/40 text-emerald-800 text-sm">{moved} {moved === 1 ? 'school' : 'schools'} saved earlier in this browser can now be seen on every phone.</p>}
-        {!data ? !error && <p className="text-gray-600">Loading…</p> : view === 'DASH' ? <Dashboard data={data} go={setView} /> : view === 'SCHOOLS' ? <ManageSchools data={data} reload={load} /> : view === 'UPLOAD' ? <ExcelUpload data={data} reload={load} /> : view === 'LOOK' ? <WebsiteLook /> : view === 'LINKS' ? <Links /> : (
+        {!data ? !error && <p className="text-gray-600">Loading…</p> : view === 'DASH' ? <Dashboard data={data} go={setView} /> : view === 'SCHOOLS' ? null : view === 'UPLOAD' ? <ExcelUpload data={data} reload={load} /> : view === 'LOOK' ? <WebsiteLook /> : view === 'LINKS' ? <Links /> : (
           data.suggestions.length ? <ul className="space-y-3">{data.suggestions.map((s) => <li key={s.id} className="bg-white border border-gray-300 p-4 rounded"><p className="break-words">{s.message}</p><p className="text-gray-500 text-xs mt-1.5">{new Date(s.timestamp).toLocaleString()}</p></li>)}</ul> : <p className="text-gray-600 border-y border-gray-300 py-10">No suggestions yet. They come from the suggestion box on the first page.</p>
         )}
+        {data && <div hidden={view !== 'SCHOOLS'}><ManageSchools data={data} reload={load} /></div>}{/* stays loaded, so a half-filled form is kept; last, so its labels never answer for another page */}
       </main>
     </div>
-  );
+  </>);
 };
 export default AdminPanel;

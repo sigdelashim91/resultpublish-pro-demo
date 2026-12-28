@@ -4,7 +4,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
-import test from 'node:test';
+import test, { after } from 'node:test';
+import { DatabaseSync } from 'node:sqlite';
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'results-'));
 process.env.DATA_DIR = path.join(tmp, 'data'); process.env.FILES_DIR = path.join(tmp, 'desk');
@@ -13,7 +14,9 @@ const { api, closeDb, resetLogin, setPassword, setupKey } = await import('./api.
 const me = { user: 'office', pass: 'test-only-pass-1', code: '482913' };
 const server = http.createServer((q, r) => api(q, r, () => r.end('page'))); await new Promise((r) => server.listen(0, r));
 const base = `http://127.0.0.1:${server.address().port}`; let token;
+after(async () => { server.close(); server.closeAllConnections(); await closeDb(); fs.rmSync(tmp, { recursive: true, force: true }); });
 const call = async (method, url, body, auth = token) => { const r = await fetch(base + url, { method, headers: { ...(auth && { Authorization: `Bearer ${auth}` }) }, body: Buffer.isBuffer(body) ? body : body && JSON.stringify(body) }); return { status: r.status, body: await r.json().catch(() => null) }; };
+const { normalizeClass } = await import('./shared/normalize.js');
 const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
 const find = (o) => call('POST', '/api/result', { schoolId: 's1', class: '10', roll: '1', dob: '2066-01-05', section: '', ...o }, null);
 
@@ -112,7 +115,68 @@ test('a student uploaded again with a section replaces the old row; another stud
   const r = await find({ class: '8', roll: '५०', dob: '2068-01-05' }); assert.deepEqual([r.status, r.body.results.length, r.body.results[0].percentage, r.body.results[0].classTotal], [200, 1, 90, 2]);
   assert.equal((await find({ class: '8', roll: '50', dob: '2068-02-06' })).status, 200);
 });
+test('a roll that belongs to someone else stops the upload; namesakes in two sections both stay', async () => {
+  const up = (rows) => call('POST', '/api/admin/results', { schoolId: 's1', exam: 'Clash', full: 100, pass: 35, rows, last: true }), kid = (o) => ({ name: 'Asha', roll: 1, class: '7', section: '', dob: '2069-01-05', marks: { A: 50 }, ...o });
+  assert.equal((await up([kid({}), kid({ roll: 2, dob: '2069-02-06' })])).status, 200);
+  const no = await up([kid({ roll: 9, name: 'New', dob: '2069-09-09' }), kid({ name: 'Bina', dob: '2069-03-07' })]); assert.equal(no.status, 409); assert.match(no.body.message, /Section column/);
+  assert.equal((await find({ class: '7', roll: '1', dob: '2069-01-05' })).body.results[0].name, 'Asha'); assert.equal((await find({ class: '7', roll: '9', dob: '2069-09-09' })).status, 404, 'nothing from a stopped upload is kept');
+  assert.equal((await up([kid({ name: 'Asha Rai' })])).status, 200, 'a corrected name alone is fine');
+  assert.equal((await up([kid({ roll: 5, section: 'A' }), kid({ roll: 5, section: 'B' })])).status, 200);
+  for (const section of ['A', 'B']) assert.equal((await find({ class: '7', roll: '5', dob: '2069-01-05', section })).body.results.length, 1); assert.equal((await find({ class: '7', roll: '5', dob: '2069-01-05' })).status, 409);
+});
 test('made-up schools do not count as tries, so they cannot clear the login lock', async () => { for (let i = 0; i < 12; i++) assert.equal((await find({ schoolId: 'nobody', roll: '1' })).status, 404); });
+test('an empty request and marks outside the limits are refused', async () => {
+  for (const u of ['/api/result', '/api/login', '/api/suggestions']) { const r = await fetch(base + u, { method: 'POST', body: 'null', headers: { 'X-Test': '1' } }); assert.ok(r.status >= 400 && r.status < 500, `${u} ${r.status}`); }
+  const up = (A) => call('POST', '/api/admin/results', { schoolId: 's1', exam: 'Limits', full: 50, pass: 20, rows: [{ roll: 1, name: 'L', class: '6', dob: '2069-01-05', marks: { A } }], last: true });
+  for (const m of [-1, 50.5, 900]) assert.equal((await up(m)).status, 400, String(m)); for (const m of [0, 50, 'ABS', 'F']) assert.equal((await up(m)).status, 200, String(m));
+});
+test('the Excel reader names marks it cannot read; blanks, stars and absents are fine', async () => {
+  const { readExcel } = await import('./services/excel.ts');
+  const r = await readExcel(new File(['Roll,Name,Class,DOB,Maths,Nepali\n1,A,10,2067-04-12,8O,80\n2,B,10,2067-04-13,70,-5\n3,C,10,2067-04-14,*,ABS\n4,D,10,2067-04-15,,A\n5,E,10,2067-04-16,75,45.5\n'], 'a.csv'));
+  assert.deepEqual(r.unreadable, ['“8O” (Maths, roll 1)', '“-5” (Nepali, roll 2)']);
+});
+const excel = async (text) => (await import('./services/excel.ts')).readExcel(text instanceof File ? text : new File([text], 'a.csv'));
+test('a student without marks is not published as passed', async () => {
+  const r = await excel('Roll,Name,Class,DOB,Maths\n1,A,10,2067-04-12,\n2,B,10,2067-04-13,70\n'); assert.deepEqual([r.noMarks, r.rows.length], [1, 1]);
+  await call('POST', '/api/admin/results', { schoolId: 's1', exam: 'Blank', full: 100, pass: 35, rows: [{ roll: 1, name: 'A', class: '5', dob: '2067-04-12', marks: {} }], last: true }); assert.equal((await find({ class: '5', dob: '2067-04-12' })).status, 404);
+});
+test('the Excel reader tells subjects from other columns', async () => {
+  const r = await excel('Roll,Name,Class,DOB,Maths,Mobile Repairing,Average,Attendance Days,Parents Mobile,Contact No\n1,A,कक्षा १०,2067-04-12,80,70,75,190,9800000000,12\n');
+  assert.deepEqual([r.subjects, r.highest], [['Maths', 'Mobile Repairing'], 80]); assert.equal(normalizeClass(r.rows[0].class).name, '10');
+  assert.equal((await excel('Roll,Name,Class,DOB,Maths\n1,A,9,2067-04-12,A\n2,B,9,2067-04-13,50\n')).asAbsent, 1);
+});
+test('the Excel reader adds up parts, and reads percent and error cells as shown', async () => {
+  const X = await import('xlsx'), file = (rows, change = () => {}) => { const s = X.utils.aoa_to_sheet(rows), b = X.utils.book_new(); change(s); X.utils.book_append_sheet(b, s, 'S'); return new File([X.write(b, { type: 'buffer', bookType: 'xlsx' })], 'a.xlsx'); }, top = ['Roll', 'Name', 'Class', 'DOB'];
+  const r = await excel(file([[...top, 'Science', '', '', 'Maths', ''], ['', '', '', '', 'TH', 'PR', 'Total', 'TH', 'PR'], [1, 'A', 9, '2067-04-12', 50, 20, 70, 'ABS', 15], [2, 'B', 9, '2067-04-13', 'ABS', 'ABS', '', 40, 'ABS']]));
+  assert.deepEqual(r.rows.map((x) => x.marks), [{ Science: 70, Maths: 'ABS' }, { Science: 'ABS', Maths: 'ABS' }]); assert.deepEqual([r.highest, r.repeated], [70, []]);
+  assert.deepEqual((await excel(file([[...top, 'Maths'], [1, 'A', 9, '2067-04-12', 0.8]], (s) => { s.E2.z = '0%'; }))).rows[0].marks, { Maths: 80 });
+  assert.deepEqual((await excel(file([[...top, 'Maths'], [1, 'A', 9, '2067-04-12', 80]], (s) => { s.E2 = { t: 'e', v: 42 }; }))).unreadable, ['“#N/A” (Maths, roll 1)']);
+});
+test('one exam whatever its capitals, and a corrected exam keeps its place', async () => {
+  const up = (exam, A) => call('POST', '/api/admin/results', { schoolId: 's1', exam, full: 100, pass: 35, rows: [{ roll: 7, name: 'O', class: '4', dob: '2067-04-12', marks: { A } }], last: true }), wait = () => new Promise((r) => setTimeout(r, 5));
+  await up('Term One', 50); await wait(); await up('Term Two', 60); await wait(); await up('term one', 90);
+  assert.deepEqual((await find({ class: '4', roll: '7', dob: '2067-04-12' })).body.results.map((r) => [r.examType, r.percentage]), [['Term Two', 60], ['Term One', 90]]);
+});
+test('marks are kept to 2 decimals, 10.0 is class 10, and an old open form does not hide a class', async () => {
+  await call('PUT', '/api/admin/schools/round', { name: 'Round', district: 'Kaski', classes: ['10'], logoUrl: PNG });
+  await call('POST', '/api/admin/results', { schoolId: 'round', exam: 'E', full: 100, pass: 35, last: true, rows: [{ roll: 1, name: 'R', class: '10.0', dob: '2067-04-12', marks: { A: 136 / 3 } }, { roll: 1, name: 'S', class: '8', section: 'B', dob: '2067-04-12', marks: { A: 50 } }] });
+  assert.deepEqual((await find({ schoolId: 'round', dob: '2067-04-12' })).body.results[0].marks, { A: 45.33 });
+  const s = (await call('PUT', '/api/admin/schools/round', { name: 'Round', district: 'Kaski', classes: ['10'], logoUrl: (await call('GET', '/api/schools/round')).body.logoUrl })).body; assert.deepEqual([s.classes, s.sections, s.examTypes], [['8', '10'], { 8: ['B'] }, ['E']]);
+  assert.equal((await fetch(base + s.logoUrl)).status, 200); await call('DELETE', '/api/admin/schools/round'); assert.equal((await fetch(base + s.logoUrl)).status, 404, 'pictures go with the school');
+});
+test('deleting keeps its own backup, and stops when none can be made', async () => {
+  const dir = path.join(tmp, 'desk/Backup'), copies = () => fs.readdirSync(dir).filter((f) => f.includes('-before-delete-')), left = async () => (await call('GET', '/api/admin')).body.exams.filter((e) => e.schoolId === 'keep').length;
+  await call('PUT', '/api/admin/schools/keep', { name: 'Keep', district: 'Kaski', classes: ['10'] });
+  await call('POST', '/api/admin/results', { schoolId: 'keep', exam: 'E', full: 100, pass: 35, last: true, rows: [{ roll: 1, name: 'K', class: '10', dob: '2067-04-12', marks: { A: 50 } }] });
+  const old = copies(); fs.renameSync(dir, `${dir}-off`); fs.writeFileSync(dir, '');
+  assert.equal((await call('DELETE', '/api/admin/exam?school=keep&exam=E')).status, 500); assert.equal(await left(), 1);
+  fs.rmSync(dir); fs.renameSync(`${dir}-off`, dir);
+  assert.equal((await call('DELETE', '/api/admin/exam?school=keep&exam=E')).status, 200); assert.equal(await left(), 0);
+  const made = copies().filter((f) => !old.includes(f)); assert.equal(made.length, 1);
+  const copy = new DatabaseSync(path.join(dir, made[0]), { readOnly: true }); assert.equal(copy.prepare("SELECT COUNT(*) n FROM results WHERE school_id='keep'").get().n, 1); copy.close();
+  await call('DELETE', '/api/admin/schools/keep');
+});
+test('two schools cannot look the same', async () => { assert.equal((await call('PUT', '/api/admin/schools/twin', { name: 'HIMALAYA / School', district: 'Kaski' })).status, 409); assert.equal((await call('PUT', '/api/admin/schools/s1', { name: 'Himalaya / School', district: 'Kaski', classes: ['10'] })).status, 200); });
 test('the Excel reader names what is written twice', async () => {
   const { readExcel } = await import('./services/excel.ts');
   const r = await readExcel(new File(['Roll,Name,Class,Section,DOB,Science,Science\n5,A,10,A,2067-04-12,60,20\n05,B,X,a,2067-05-05,70,30\n5,C,10,B,2067-06-06,70,30\n'], 'a.csv'));
@@ -123,5 +187,4 @@ test('images cannot reach other files; deleting works', async () => {
   assert.equal((await call('DELETE', '/api/admin/schools/s1')).status, 200); assert.equal((await find({})).status, 404); assert.equal((await call('GET', '/api/admin')).body.schools.length, 1);
   assert.equal(setPassword('another-pass-22'), true); assert.equal((await call('POST', '/api/login', { ...me, pass: 'another-pass-22' }, null)).status, 200);
   resetLogin(); assert.equal((await call('GET', '/api/setup', undefined, null)).body.needed, true);
-  server.close(); server.closeAllConnections(); await closeDb(); fs.rmSync(tmp, { recursive: true, force: true });
 });

@@ -381,7 +381,10 @@ html { scroll-behavior: smooth; scroll-padding-top: 68px; }
 [data-look=blue] .paper h2 { color: #fff; } :is([data-look=ink], [data-look=blue]) .paper { padding-inline: var(--edge); }
 @media (max-width: 900px) { [data-look=hills] .flags { top: 70px; } [data-look=blue] .paper { padding-right: 20px; } .score .stamp, [data-look] .score .stamp { width: 86px; top: -76px; } .score .percent { font-size: 50px; } [data-look=blue] .score .percent { font-size: 41px; } [data-look=blue] .home .example .stamp { width: 88px; right: 4px; bottom: 2px; } [data-look=hills] .trail { padding-top: 142px; } }
 @media (max-width: 800px) { [data-look=hills] .home .split { padding-top: 146px; } }
-@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } *, ::before, ::after { animation: none !important; transition: none !important; } }
+@media (max-width: 900px) { [data-look=ink] .example { order: 0; } .home .example { max-width: 440px; } }
+@media (min-width: 480px) and (max-width: 900px) { [data-look=blue] .tool:first-child { display: none; } }
+@media (min-width: 901px) and (max-width: 1180px) { .plot div { width: 26vw; } }
+@media (prefers-reduced-motion: reduce) { .pen-hold { display: none; } html { scroll-behavior: auto; } *, ::before, ::after { animation: none !important; transition: none !important; } }
 
 /* One clean A4 page: only the marksheet, with its colours, whatever the number of subjects. */
 @media print {

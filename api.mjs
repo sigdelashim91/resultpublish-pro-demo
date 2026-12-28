@@ -111,7 +111,7 @@ function login(body, ip) {
   const t = attempts(`login ${ip}`, 10);
   const needCode = t.n >= 3;
   t.n++;
-  const ok = clean(body.user) === setting('username') && same(String(body.pass ?? '').trim(), setting('password'));
+  const ok = same(String(body.pass ?? '').trim(), setting('password')) && clean(body.user) === setting('username'); // password first, so the time taken does not give the username away
   if (needCode && !same(String(body.code ?? '').trim(), setting('code'))) throw fail(401, 'Wrong security code.', { needCode: true });
   if (!ok) throw fail(401, 'Incorrect username or password.', { needCode: t.n >= 3 });
   tries.delete(`login ${ip}`);
@@ -155,6 +155,8 @@ function saveSchool(id, b) {
       throw fail(409, 'This directory entry is already linked. Edit the saved school instead.');
     s.directoryId = b.directoryId;
   }
+  const place = (x) => [x.name, x.district, x.address].join('|').toLowerCase();
+  if (all('SELECT data FROM schools WHERE id<>?', id).some((r) => place(JSON.parse(r.data)) === place(s))) throw fail(409, 'Another school has this name and place. Write a fuller address, so parents can tell them apart.');
   s.themeColor = /^#[0-9a-f]{6}$/i.test(b.themeColor) ? b.themeColor : '#2563eb';
   s.marksheetTemplate = ['CLASSIC', 'MODERN', 'FORMAL', 'CUSTOM'].includes(b.marksheetTemplate) ? b.marksheetTemplate : 'CLASSIC';
   const logo = byCode.get(s.directoryId)?.logoUrl;
@@ -166,9 +168,11 @@ function saveSchool(id, b) {
     const mime = path.extname(logo).slice(1).replace('jpg', 'jpeg');
     s.logoUrl = savePicture('data:image/' + mime + ';base64,' + fs.readFileSync(path.join(root, 'public', logo), 'base64'));
   }
-  s.classes = sortClasses(new Set((b.classes || []).map((c) => clean(c, 20)).filter(Boolean)));
-  s.sections = lists(b.sections); s.optionalSubjects = lists(b.optionalSubjects);
-  s.examTypes = [...new Set((b.examTypes || []).map((e) => clean(e, 60)).filter(Boolean))];
+  s.classes = (b.classes || []).map((c) => clean(c, 20)).filter(Boolean); s.sections = lists(b.sections);
+  // a form opened before an upload does not know the new classes; one with results always stays open to parents
+  for (const r of all('SELECT DISTINCT class, section FROM results WHERE school_id=? ORDER BY section', id)) { s.classes.push(r.class); if (r.section) s.sections[r.class] = [...new Set([...(s.sections[r.class] || []), r.section])]; }
+  s.classes = sortClasses(new Set(s.classes)); s.optionalSubjects = lists(b.optionalSubjects);
+  s.examTypes = [...new Set((b.examTypes || []).map((e) => clean(e, 60)).filter(Boolean).concat(all('SELECT DISTINCT exam FROM results WHERE school_id=?', id).map((r) => r.exam)))];
   const isNew = !one('SELECT 1 FROM schools WHERE id=?', id);
   run('INSERT INTO schools (id, data, created) VALUES (?,?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data', id, JSON.stringify(s), Date.now());
   log(isNew ? 'School added' : 'School updated', s.name);
@@ -184,18 +188,25 @@ export function grade(marks, full, pass) {
 }
 
 function saveResults(b) {
-  const school = schoolRow(b.schoolId), exam = clean(b.exam, 60), full = Number(b.full), pass = Number(b.pass);
+  const school = schoolRow(b.schoolId), typed = clean(b.exam, 60), exam = school.examTypes.find((e) => e.toLowerCase() === typed.toLowerCase()) || typed, full = Number(b.full), pass = Number(b.pass);
   if (!exam) throw fail(400, 'Please choose the exam.');
   if (!(full > 0 && pass >= 0 && pass <= full)) throw fail(400, 'Pass marks must be between 0 and the full marks.');
-  const put = db.prepare('INSERT OR REPLACE INTO results VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)'), moved = db.prepare("DELETE FROM results WHERE school_id=? AND class=? AND roll_key=? AND exam=? AND dob=? AND dob<>'' AND name=? AND section<>?"), now = Date.now(), found = {};
+  const put = db.prepare('INSERT OR REPLACE INTO results VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)'), moved = db.prepare("DELETE FROM results WHERE school_id=? AND class=? AND roll_key=? AND exam=? AND dob=? AND dob<>'' AND name=? AND section<>? AND (section='' OR ?='')"),
+    other = db.prepare("SELECT name FROM results WHERE school_id=? AND class=? AND roll_key=? AND exam=? AND section=? AND name<>? AND (dob<>? OR dob='')"),
+    now = one('SELECT MIN(uploaded) at FROM results WHERE school_id=? AND exam=?', school.id, exam).at || Date.now(), found = {};
   db.exec('BEGIN');
   try {
     for (const r of b.rows) {
       const cls = normalizeClass(r.class), section = normalizeSection(r.section) || cls.section.slice(0, 10), key = rollKey(r.roll);
       if (!cls.name || !key) continue;
-      const marks = Object.fromEntries(Object.entries(r.marks || {}).map(([k, v]) => [clean(k, 60), typeof v === 'number' && Number.isFinite(v) ? v : v === 'F' ? 'F' : 'ABS']));
+      const marks = Object.fromEntries(Object.entries(r.marks || {}).map(([k, v]) => [clean(k, 60), typeof v === 'number' && Number.isFinite(v) ? Math.round(v * 100) / 100 : v === 'F' ? 'F' : 'ABS']));
+      if (!Object.keys(marks).length) continue; // nothing to pass or fail
+      const wrong = Object.entries(marks).find(([, m]) => m < 0 || m > full);
+      if (wrong) throw fail(400, `Nothing from this part was saved. ${wrong[0]} for roll ${clean(r.roll, 30)} is ${wrong[1]}. Marks must be between 0 and ${full}.`);
       const g = grade(marks, full, pass), dob = normalizeDob(r.dob), name = clean(r.name, 120);
-      moved.run(school.id, cls.name, key, exam, dob, name, section); // the same student, uploaded before with another section or none
+      moved.run(school.id, cls.name, key, exam, dob, name, section, section); // the same student, uploaded once with a section and once without
+      const taken = other.get(school.id, cls.name, key, exam, section, name, dob);
+      if (taken) throw fail(409, `Nothing from this part was saved. Roll ${clean(r.roll, 30)} in class ${cls.name}${section && ` ${section}`} is already ${taken.name || 'another student'}, and this file gives it to ${name || 'someone else'}. ${section ? 'Check the roll numbers.' : 'If they are in different sections, add a Section column to the file.'} If you corrected both the name and the birth date, delete this exam first.`);
       put.run(school.id, cls.name, key, section, exam, clean(r.roll, 30), name, dob, JSON.stringify(marks), full, pass, g.total, g.percentage, g.passed, now);
       (found[cls.name] ??= new Set()).add(section);
     }
@@ -274,18 +285,24 @@ async function syncFolder(id) {
   return dir;
 }
 let timer;
-// One clean copy of the whole database a day, never the live file, which syncing could damage. Deleting makes no copy, so the last one still holds what was deleted.
+// One clean copy of the whole database a day, never the live file, which syncing could damage. Deleting first makes its own copy, which later uploads do not replace.
 // shortcut: old copies are never removed, delete some by hand if the disk fills
+async function backup(suffix = '') {
+  const dir = path.join(FILES, 'Backup'), to = path.join(dir, `results-${new Date().toLocaleDateString('en-CA')}${suffix}.sqlite`);
+  await fsp.mkdir(dir, { recursive: true });
+  await fsp.rm(`${to}.new`, { force: true });
+  await fsp.cp(IMAGES, path.join(dir, 'images'), { recursive: true, force: false });
+  db.prepare('VACUUM INTO ?').run(`${to}.new`);
+  await fsp.rename(`${to}.new`, to);
+}
 function backupSoon() {
   clearTimeout(timer);
-  timer = setTimeout(() => later(async () => {
-    const dir = path.join(FILES, 'Backup'), to = path.join(dir, `results-${new Date().toLocaleDateString('en-CA')}.sqlite`);
-    await fsp.mkdir(dir, { recursive: true });
-    await fsp.rm(`${to}.new`, { force: true });
-    db.prepare('VACUUM INTO ?').run(`${to}.new`);
-    await fsp.rename(`${to}.new`, to);
-  }), 5000);
+  timer = setTimeout(() => later(() => backup()), 5000);
   timer.unref();
+}
+async function backupBeforeDelete() {
+  await work;
+  try { await backup(`-before-delete-${Date.now()}`); } catch (e) { console.error('Backup failed:', e.message); throw fail(500, 'Nothing was deleted, because the backup copy could not be made. Check the disk space and the Backup folder, then try again.'); }
 }
 
 async function saveExcel(req, q) {
@@ -306,13 +323,21 @@ async function read(req, max) {
   for await (const c of req) { n += c.length; if (n > max) throw fail(413, 'That file is too large.'); parts.push(c); }
   return Buffer.concat(parts);
 }
-const json = async (req, max = 60e6) => { try { return JSON.parse((await read(req, max)).toString() || '{}'); } catch (e) { throw e.status ? e : fail(400, 'Bad request.'); } };
+const json = async (req, max = 60e6) => { try { return JSON.parse((await read(req, max)).toString() || '{}') ?? {}; } catch (e) { throw e.status ? e : fail(400, 'Bad request.'); } };
 
 async function route(req, url) {
   const p = url.pathname, m = req.method, ip = (process.env.TRUST_PROXY && req.headers['x-forwarded-for']?.split(',').at(-1).trim()) || req.socket.remoteAddress;
   if (p === '/api/schools' && m === 'GET') return searchSchools(url.searchParams.get('q'), ip);
   const schoolId = /^\/api\/schools\/([\w-]{1,64})$/.exec(p)?.[1];
-  if (schoolId && m === 'GET') { const s = schoolRow(schoolId); return { ...brief(s), tagline: s.tagline, bgImageUrl: s.bgImageUrl, classes: s.classes, sections: s.sections }; }
+  if (schoolId && m === 'GET') {
+    if (schoolId.startsWith('listing-')) {
+      const entry = byCode.get(schoolId.slice('listing-'.length));
+      if (entry) return { ...brief(entry), id: schoolId, directoryId: entry.directoryId, directoryOnly: true, classes: [], sections: {}, students: 0 };
+    }
+    const s = schoolRow(schoolId);
+    const students = one('SELECT COUNT(*) n FROM results WHERE school_id=?', s.id).n;
+    return { ...brief(s), tagline: s.tagline, bgImageUrl: s.bgImageUrl, classes: s.classes, sections: s.sections, students };
+  }
   if (p === '/api/look' && m === 'GET') return look();
   if (p === '/api/result' && m === 'POST') return findResults(await json(req, 5000), ip);
   if (p === '/api/suggestions' && m === 'POST') {
@@ -335,8 +360,8 @@ async function route(req, url) {
     if (p === '/api/admin/excel' && m === 'POST') return saveExcel(req, url.searchParams);
     const id = /^\/api\/admin\/schools\/([\w-]+)$/.exec(p)?.[1];
     if (id && m === 'PUT') return saveSchool(id, await json(req));
-    if (id && m === 'DELETE') { const s = schoolRow(id); run('DELETE FROM results WHERE school_id=?', id); run('DELETE FROM schools WHERE id=?', id); log('School deleted', s.name, 'warning'); return { ok: true }; }
-    if (p === '/api/admin/exam' && m === 'DELETE') { const s = schoolRow(url.searchParams.get('school')), exam = url.searchParams.get('exam'); run('DELETE FROM results WHERE school_id=? AND exam=?', s.id, exam); log('Results deleted', `${s.name}, ${exam}`, 'warning'); return { ok: true }; }
+    if (id && m === 'DELETE') { const s = schoolRow(id); await backupBeforeDelete(); run('DELETE FROM results WHERE school_id=?', id); run('DELETE FROM schools WHERE id=?', id); for (const k of Object.keys(PICTURES)) if (s[k]) fs.rmSync(path.join(IMAGES, path.basename(s[k])), { force: true }); log('School deleted', s.name, 'warning'); return { ok: true }; }
+    if (p === '/api/admin/exam' && m === 'DELETE') { const s = schoolRow(url.searchParams.get('school')), exam = url.searchParams.get('exam'); await backupBeforeDelete(); run('DELETE FROM results WHERE school_id=? AND exam=?', s.id, exam); log('Results deleted', `${s.name}, ${exam}`, 'warning'); return { ok: true }; }
   }
   throw fail(404, 'Not found.');
 }

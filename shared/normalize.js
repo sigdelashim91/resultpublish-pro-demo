@@ -32,7 +32,7 @@ export function normalizeClass(value) {
   return { ...c };
 }
 function readClass(value) {
-  const text = ascii(value).toUpperCase().replace(/^(CLASS|GRADE|STD|STANDARD)\b[\s.:-]*/, '');
+  const text = ascii(value).toUpperCase().replace(/^(?:(?:CLASS|GRADE|STD|STANDARD)\b|कक्षा)[\s.:-]*/, '').replace(/^(\d+)\.0+$/, '$1');
   if (!text) return { name: '', section: '' };
   const compact = text.replace(/[.\s]/g, '');
   const whole = classWord(compact);
@@ -97,10 +97,10 @@ const ROLES = [
   ['name', /^(student|students|full)?(name|fullname)(ofstudent)?$|^student$|^(विद्यार्थीको)?नाम$/],
   ['dob', /^(student)?(dob|dateofbirth|birthdate|birthday|bdate|जन्ममिति)(bs|ad)?$/],
   ['section', /^(section|sec|div|सेक्सन)$/],
-  ['phone', /phone|mobile|contact|^(parent|parents|guardian|guardians)(no|number|num)$/],
+  ['phone', /^(parents?|guardians?|fathers?|mothers?|students?)?(tele)?(phone|mobile|contact)(no|number|num)?$|^(parents?|guardians?)(no|number|num)$/],
   ['class', /^(class|std|standard|कक्षा)(name)?$/],
 ];
-const NOT_SUBJECT = /^((grand|sub)?total(marks?|obtained)?|(marks?)?obtained(marks?)?|fullmarks?|passmarks?|percent(age)?|per|gpa|cgpa|gradepoint|result|results|rank|position|division|remarks?|sn|sno|serial(no)?|id|studentid|regno|registrationno|address|district|gender|sex|parents?(name)?|guardians?(name)?|fathers?(name)?|mothers?(name)?|attendance|email|photo|school|schoolname|exam|year|age|bloodgroup)$/;
+const NOT_SUBJECT = /^((grand|sub)?total(marks?|obtained)?|(marks?)?obtained(marks?)?|fullmarks?|passmarks?|percent(age)?|per|gpa|cgpa|gradepoint|result|results|rank|position|division|remarks?|sn|sno|serial(no)?|id|studentid|regno|registrationno|address|district|gender|sex|parents?(name)?|guardians?(name)?|fathers?(name)?|mothers?(name)?|average(marks?)?|avg(marks?)?|(total)?(attendance|present|absent|working|school)(days?)?|जम्मा|कुल|प्रतिशत|email|photo|school|schoolname|exam|year|age|bloodgroup)$/;
 
 // Works out what each Excel column is. Subject names are kept exactly as written.
 export function detectColumns(headers, rows) {
@@ -110,11 +110,11 @@ export function detectColumns(headers, rows) {
     const key = title.toLowerCase().replace(/[^\p{L}\p{M}\p{N}]/gu, '');
     const values = rows.map((r) => r[index]).filter((v) => clean(v) !== '');
     if (!title) return { index, title, role: 'ignore', reason: 'No heading' };
-    const role = ROLES.find(([name, re]) => !taken.has(name) && re.test(key));
+    const role = ROLES.find(([name, re]) => (name === 'phone' || !taken.has(name)) && re.test(key));
     if (role) { taken.add(role[0]); return { index, title, role: role[0] }; }
     if (key === 'grade') return { index, title, role: 'grade', values };
     if (NOT_SUBJECT.test(key)) return { index, title, role: 'ignore', reason: 'Not a subject' };
-    const readable = values.filter((v) => parseMark(v) !== undefined).length;
+    const readable = values.filter((v) => parseMark(v) !== undefined || clean(v)[0] === '#').length; // a column of #N/A is still marks
     if (values.length && readable < values.length / 2) return { index, title, role: 'ignore', reason: 'Not marks' };
     return { index, title, role: 'subject' };
   });
