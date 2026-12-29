@@ -49,8 +49,15 @@ export function gradeSheet(result, type = 'PERCENT') {
   return { rows, passed, gpa };
 }
 
-// All semesters up to this one
+// "Second Semester", "Semester 2", "2nd Sem" and "Sem II" are 2; an exam that is not a semester is 0
+export function semesterOf(exam) {
+  const t = exam.toLowerCase(); if (!/sem(ester)?\b/.test(t)) return 0;
+  const word = SEMESTERS.findIndex((s) => t.includes(s.split(' ')[0].toLowerCase())) + 1, roman = /\b(viii|vii|vi|v|iv|iii|ii|i)\b/.exec(t)?.[1];
+  return word || Number(/\d+/.exec(t)?.[0]) || ['i', 'ii', 'iii', 'iv', 'v', 'vi', 'vii', 'viii'].indexOf(roman) + 1;
+}
+// All semesters up to this one, whatever order they were uploaded in. A unit test has no CGPA.
 export function cgpaOf(results, result) {
-  const all = results.filter((r) => r === result || r.uploadedAt < result.uploadedAt).map((r) => gradeSheet(r, 'CGPA').gpa ?? 0);
+  const at = semesterOf(result.examType); if (!at) return null;
+  const all = results.filter((r) => r === result || (semesterOf(r.examType) && semesterOf(r.examType) < at)).map((r) => gradeSheet(r, 'CGPA').gpa ?? 0);
   return { cgpa: Math.round(all.reduce((n, x) => n + x, 0) / all.length * 100) / 100, semesters: all.length };
 }

@@ -132,6 +132,8 @@ const ROLES = [
 ];
 const NOT_SUBJECT = /^((grand|sub)?total(marks?|obtained)*\d*|(marks?)?obtained(marks?)?|fullmarks?|passmarks?|percent(age)?|per|gpa|cgpa|gradepoint|result|results|(class|section|overall)?(rank|position)(in(the)?(class|section))?(no)?|division|remarks?|sn|(s|sr|sl)?no|sr|sl|serial(no|number)?|id|(student|school|i?emis)(id|code|no|number)|i?emis|reg(d|n|istration)?(no|number)|address|district|gender|sex|parents?(name)?|guardians?(name)?|fathers?(name)?|mothers?(name)?|average(marks?)?|avg(marks?)?|(final|total|overall|letter)(grade|result|percent(age)?)|.*(c?gpa|gradepoints?|gradepointaverage)\d*|(total)?(attendance|present|absent|working|school)(days?)?|जम्मा|कुल|प्रतिशत|email|photo|school|schoolname|exam|year|age|bloodgroup|(admission|adm|enroll?ment)(no|number)|(school|monthly|tuition|exam)?fees?|ward(no|number)?|house(no|number)?|caste)$/;
 
+const COLOUR = /^(red|blue|green|yellow|white|orange|purple|pink|black|रातो|नीलो|निलो|हरियो|पहेँलो|पहेंलो|सेतो)(\s*house)?$/i;
+
 // Works out what each Excel column is. Subject names are kept exactly as written.
 export function detectColumns(headers, rows) {
   const taken = new Set(), hasRoll = headers.some((h) => /^\s*(student\W*)?r(oll|\W*no)/i.test(clean(h)));
@@ -161,8 +163,9 @@ export function detectColumns(headers, rows) {
   // "Class/Section" holds "2 Sun", or only "Sun" beside a Class column. Group, House, Stream and Faculty are the section when there is no Section column.
   for (const c of cols) if (c.role === 'both' || c.role === 'group') {
     const role = c.role === 'both' && !taken.has('class') ? 'class' : 'section';
-    const fits = !taken.has(role) && (c.role === 'both' || (c.values.length > 0 && c.values.every((v) => /^\p{L}/u.test(clean(v)))));
-    Object.assign(c, fits ? { role } : { role: 'ignore', reason: 'Not a subject' });
+    const sports = c.role === 'group' && c.values.length > 0 && c.values.every((v) => COLOUR.test(clean(v))); // Red and Blue house are teams for sports day
+    const fits = !sports && !taken.has(role) && (c.role === 'both' || (c.values.length > 0 && c.values.every((v) => /^\p{L}/u.test(clean(v)))));
+    Object.assign(c, fits ? { role } : { role: 'ignore', reason: sports ? 'Not marks' : 'Not a subject' });
     delete c.values;
     if (fits) taken.add(role);
   }

@@ -194,6 +194,7 @@ function saveResults(b) {
     now = one('SELECT MIN(uploaded) at FROM results WHERE school_id=? AND exam=?', school.id, exam).at || Date.now(), found = {};
   db.exec('BEGIN');
   try {
+    if (b.replace) run('DELETE FROM results WHERE school_id=? AND exam=?', school.id, exam); // sent with the first part only; a refused file keeps the old results
     for (const r of b.rows) {
       const cls = normalizeClass(r.class), section = normalizeSection(r.section) || cls.section.slice(0, 20), key = rollKey(r.roll);
       if (!cls.name || !key) continue;
@@ -361,7 +362,7 @@ async function route(req, url) {
     if (p === '/api/admin/logout' && m === 'POST') { sessions.delete(tokenOf(req)); return { ok: true }; }
     if (p === '/api/admin/social' && m === 'PUT') return saveSocial(await json(req, 5000));
     if (p === '/api/admin/look' && m === 'PUT') return saveLook(await json(req, 1000));
-    if (p === '/api/admin/results' && m === 'POST') return saveResults(await json(req));
+    if (p === '/api/admin/results' && m === 'POST') { const b = await json(req); if (b.replace) await backupBeforeDelete(); return saveResults(b); }
     if (p === '/api/admin/excel' && m === 'POST') return saveExcel(req, url.searchParams);
     const id = /^\/api\/admin\/schools\/([\w-]+)$/.exec(p)?.[1];
     if (id && m === 'PUT') return saveSchool(id, await json(req));

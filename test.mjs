@@ -198,6 +198,16 @@ test('replaced pictures go, old listing links open the school, and one IPv6 home
   assert.equal(visitor('2001:db8:1:2:aaaa::1'), visitor('2001:db8:1:2:bbbb:1:2:3')); assert.notEqual(visitor('::ffff:10.0.0.1'), visitor('::ffff:10.0.0.2')); assert.equal(visitor(undefined), '');
   assert.equal((await call('POST', '/api/admin/results', { schoolId: 's1', exam: 'Final', full: 100, pass: 35 })).status, 400);
 });
+test('short rows stay students, sports houses are not sections, and a file can replace an exam', async () => {
+  const { readExcel } = await import('./services/excel.ts'), csv = (s) => readExcel(new File([s], 'a.csv'));
+  const a = await csv('Roll,Class,DOB,English\n1,Class 10,2067-04-12,50\n2,Class 10,,60\nClass: 9,,,\n3,,2067-04-13,70\n');
+  assert.deepEqual([a.rows.map((r) => [r.roll, r.class]), a.noDob], [[['1', 'Class 10'], ['2', 'Class 10'], ['3', '9']], 1]);
+  const h = await csv('Roll,Name,Class,House,DOB,English\n1,A,8,Red,2067-04-12,50\n2,B,8,Blue House,2067-04-13,60\n'); assert.deepEqual([h.rows.map((r) => r.section), h.notMarks], [['', ''], ['House']]);
+  await call('PUT', '/api/admin/schools/rep', { name: 'Replace', district: 'Kaski' });
+  const up = (rolls, o) => call('POST', '/api/admin/results', { schoolId: 'rep', exam: 'E', full: 100, pass: 35, last: true, rows: rolls.map((roll) => ({ roll, name: `S${roll}`, class: '10', dob: '2067-04-12', marks: { A: roll === 9 ? 900 : 50 } })), ...o });
+  assert.equal((await up([1, 2])).body.total, 2); assert.equal((await up([3, 9], { replace: true })).status, 400); assert.equal((await up([1])).body.total, 2, 'a refused file keeps the old results');
+  assert.equal((await up([3], { replace: true })).body.total, 1); await call('DELETE', '/api/admin/schools/rep');
+});
 test('the Excel reader names what is written twice', async () => {
   const { readExcel } = await import('./services/excel.ts');
   const r = await readExcel(new File(['Roll,Name,Class,Section,DOB,Science,Science\n5,A,10,A,2067-04-12,60,20\n05,B,X,a,2067-05-05,70,30\n5,C,10,B,2067-06-06,70,30\n'], 'a.csv'));

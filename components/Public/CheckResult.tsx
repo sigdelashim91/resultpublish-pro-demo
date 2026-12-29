@@ -19,7 +19,7 @@ const long = (name: string) => (name.length > 26 ? 'title-long' : '');
 
 // The answer first, large, with subject marks right inside. The full printable marksheet comes immediately below it.
 const Answer = ({ r, all, type = 'PERCENT', garland, exams }: { r: StudentResult; all: StudentResult[]; type?: ResultType; garland: boolean; exams?: React.ReactNode }) => {
-  const { rows, passed, gpa } = gradeSheet(r, type), percent = type === 'PERCENT', { cgpa, semesters } = cgpaOf(all, r);
+  const { rows, passed, gpa } = gradeSheet(r, type), percent = type === 'PERCENT', total = type === 'CGPA' ? cgpaOf(all, r) : null;
   return (
     <main className="answer">
       <div className="min-w-0">
@@ -33,7 +33,7 @@ const Answer = ({ r, all, type = 'PERCENT', garland, exams }: { r: StudentResult
       <div className="card score"><div>
         {garland && passed && <Garland />}
         <p className="percent"><span>{percent ? r.percentage.toFixed(2) : gpa === null ? 'NG' : gpa.toFixed(2)}</span><span>{percent ? '%' : type === 'GPA' ? ' GPA' : ' SGPA'}</span></p>
-        <div className="relative"><dl>{percent && <div><dt>Total</dt><dd>{r.totalMarks} of {rows.length * r.fullMarks}</dd></div>}{type === 'CGPA' && <div><dt>CGPA</dt><dd>{cgpa.toFixed(2)}, {semesters} {semesters === 1 ? 'semester' : 'semesters'}</dd></div>}{r.sectionTotal && <div><dt>Position in section</dt><dd>{r.sectionRank} of {r.sectionTotal}</dd></div>}<div><dt>Position in {r.sectionTotal ? 'whole class' : 'class'}</dt><dd>{r.rank} of {r.classTotal}</dd></div>
+        <div className="relative"><dl>{percent && <div><dt>Total</dt><dd>{r.totalMarks} of {rows.length * r.fullMarks}</dd></div>}{total && <div><dt>CGPA</dt><dd>{total.cgpa.toFixed(2)}, {total.semesters} {total.semesters === 1 ? 'semester' : 'semesters'}</dd></div>}{r.sectionTotal && <div><dt>Position in section</dt><dd>{r.sectionRank} of {r.sectionTotal}</dd></div>}<div><dt>Position in {r.sectionTotal ? 'whole class' : 'class'}</dt><dd>{r.rank} of {r.classTotal}</dd></div>
           <div><dt>Result</dt><dd className={passed ? 'text-green-700' : 'text-red-700'}>{passed ? 'Passed' : 'Not passed'}</dd></div></dl>{passed && <Stamp />}</div>
         <ul className="mt-4 pt-3 border-t border-black/15 space-y-1.5 text-sm">
           {rows.map(({ subject, mark, grade, point, fail }) => (

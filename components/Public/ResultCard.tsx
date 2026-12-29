@@ -45,10 +45,10 @@ const ResultCard: React.FC<ResultCardProps> = ({ result, all, school }) => {
     setBusy(false);
   };
 
-  const type = school.resultType || 'PERCENT', percent = type === 'PERCENT', { rows, passed, gpa } = gradeSheet(result, type), points = gpa === null ? 'NG' : gpa.toFixed(2);
+  const type = school.resultType || 'PERCENT', percent = type === 'PERCENT', { rows, passed, gpa } = gradeSheet(result, type), points = gpa === null ? 'NG' : gpa.toFixed(2), sum = type === 'CGPA' ? cgpaOf(all, result) : null;
 
   const cells = [['Result', passed ? 'PASS' : 'FAIL'], ...(result.sectionTotal ? [['Section position', `${result.sectionRank} / ${result.sectionTotal}`], ['Class position', `${result.rank} / ${result.classTotal}`]] : [['Position', `${result.rank} / ${result.classTotal}`]]),
-    ...(percent ? [['Percent', `${result.percentage.toFixed(2)}%`]] : type === 'GPA' ? [['GPA', points]] : [['SGPA', points], ['CGPA', cgpaOf(all, result).cgpa.toFixed(2)]])];
+    ...(percent ? [['Percent', `${result.percentage.toFixed(2)}%`]] : type === 'GPA' ? [['GPA', points]] : [['SGPA', points], ...(sum ? [['CGPA', sum.cgpa.toFixed(2)]] : [])])];
   const optional = new Set((school.optionalSubjects?.[result.class] || []).map((x) => x.toLowerCase()));
   const many = rows.length > 7 ? 'md:!py-1.5' : 'md:!py-2.5';
   const hasCustomBg = school.marksheetTemplate === 'CUSTOM' && school.customTemplateUrl;

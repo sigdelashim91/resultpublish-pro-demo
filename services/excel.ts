@@ -58,7 +58,8 @@ export async function readExcel(file: File): Promise<ParsedExcel> {
     const order = detectDobOrder(body.slice(0, 500).map((r) => r[dob]));
     problem = 'No student in this file has marks.';
     for (const r of body) {
-      if (r.filter((v) => clean(v)).length <= 4) { const next = placeIn(r); if (next) { here = next; continue; } } // the next table on the same sheet
+      // a row with a roll number is a student, however short
+      if (!/^\d+$/.test(rollKey(r[roll])) && r.filter((v) => clean(v)).length <= 4) { const next = placeIn(r); if (next) { here = next; continue; } } // the next table on the same sheet
       if (clean(r[roll]) && clean(r[roll]) === clean(head[roll])) continue; // its heading
       if (!clean(r[roll]) && !clean(r[name])) continue;
       const c = clean(r[cls]) || here.name;

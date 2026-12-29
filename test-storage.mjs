@@ -89,9 +89,11 @@ test('every exam brings its own full marks', async () => {
   await s.saveSchool({ ...school, examMarks: { ...school.examMarks, 'Mid Term': { full: 60, pass: 21 } } }); assert.equal(m(await s.getSchool(id), 'Mid Term'), '60/21'); assert.equal((await s.findResult({ schoolId: id, class: '10', section: '', roll: '50', dob: '2067-04-12' })).results[0].fullMarks, 40, 'saved results keep their marks');
 });
 test('percentage, GPA and CGPA', async () => {
-  const { gradeSheet, cgpaOf } = await import('./shared/grading.js'), r = (marks, uploadedAt = 1) => ({ marks, fullMarks: 100, passMarks: 35, uploadedAt });
+  const { gradeSheet, cgpaOf, semesterOf } = await import('./shared/grading.js'), r = (marks, uploadedAt = 1) => ({ marks, fullMarks: 100, passMarks: 35, uploadedAt });
   const letters = (type) => gradeSheet(r({ a: 90, b: 89.99, c: 70, d: 60, e: 50, f: 40, g: 35 }), type).rows.map((x) => x.grade).join(' ');
   assert.equal(letters('GPA'), 'A+ A B+ B C+ C D'); assert.equal(letters('PERCENT'), 'A+ A B+ B C+ C D'); assert.equal(letters('CGPA'), 'A A- B+ B B- F F');
   assert.equal(gradeSheet(r({ a: 90, b: 80 }), 'GPA').gpa, 3.8); assert.equal(gradeSheet(r({ a: 90, b: 34 }), 'GPA').gpa, null); assert.equal(gradeSheet(r({ a: 90, b: 'ABS' }), 'CGPA').gpa, 2);
-  const one = r({ a: 90 }, 1), two = r({ a: 60 }, 2); assert.deepEqual([cgpaOf([two, one], one), cgpaOf([two, one], two)], [{ cgpa: 4, semesters: 1 }, { cgpa: 3.5, semesters: 2 }]);
+  const one = { ...r({ a: 90 }, 2), examType: 'First Semester' }, two = { ...r({ a: 60 }, 1), examType: '2nd Sem' }, unit = { ...r({ a: 40 }, 0), examType: 'Unit Test' }, all = [one, two, unit];
+  assert.deepEqual(all.map((x) => cgpaOf(all, x)), [{ cgpa: 4, semesters: 1 }, { cgpa: 3.5, semesters: 2 }, null], 'by semester, not by upload; a unit test is no semester');
+  assert.deepEqual(['Semester 3', 'Sem IV', 'Fifth Semester', 'Final Examination', 'Sem VIII'].map(semesterOf), [3, 4, 5, 0, 8]);
 });
