@@ -7,9 +7,10 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { randomBytes, randomInt, randomUUID, scryptSync, timingSafeEqual } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
-import { sortClasses, normalizeClass, normalizeDob, normalizeSection, oneStudent, rollKey } from './shared/normalize.js';
+import { MAX_MARKS, sortClasses, normalizeClass, normalizeDob, normalizeSection, oneStudent, rollKey } from './shared/normalize.js';
 import { sameDay } from './shared/bsDate.js';
 import { tidySocial } from './shared/social.js';
+import { RESULT_TYPES } from './shared/grading.js';
 
 const root = import.meta.dirname;
 const DATA = path.resolve(process.env.DATA_DIR || path.join(root, 'data'));
@@ -151,6 +152,7 @@ function saveSchool(id, b) {
   if (all('SELECT data FROM schools WHERE id<>?', id).some((r) => place(JSON.parse(r.data)) === place(s))) throw fail(409, 'Another school has this name and place. Write a fuller address, so parents can tell them apart.');
   s.themeColor = /^#[0-9a-f]{6}$/i.test(b.themeColor) ? b.themeColor : '#2563eb';
   s.marksheetTemplate = ['CLASSIC', 'MODERN', 'FORMAL', 'CUSTOM'].includes(b.marksheetTemplate) ? b.marksheetTemplate : 'CLASSIC';
+  s.resultType = RESULT_TYPES.some((t) => t.id === b.resultType) ? b.resultType : 'PERCENT';
   const logo = byCode.get(s.directoryId)?.logoUrl;
   for (const k of Object.keys(PICTURES)) {
     if (k === 'logoUrl' && logo && b[k] === logo) continue;
@@ -184,14 +186,15 @@ function saveResults(b) {
   const school = schoolRow(b.schoolId), typed = clean(b.exam, 60), exam = school.examTypes.find((e) => e.toLowerCase() === typed.toLowerCase()) || typed, full = Number(b.full), pass = Number(b.pass);
   if (!exam) throw fail(400, 'Please choose the exam.');
   if (!Array.isArray(b.rows)) throw fail(400, 'Bad request.');
-  if (!(full > 0 && pass >= 0 && pass <= full)) throw fail(400, 'Pass marks must be between 0 and the full marks.');
+  if (!(full > 0 && full <= MAX_MARKS)) throw fail(400, `Full marks must be between 1 and ${MAX_MARKS}.`);
+  if (!(pass >= 0 && pass <= full)) throw fail(400, 'Pass marks must be between 0 and the full marks.');
   const put = db.prepare('INSERT OR REPLACE INTO results VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)'), moved = db.prepare("DELETE FROM results WHERE school_id=? AND class=? AND roll_key=? AND exam=? AND dob=? AND dob<>'' AND name=? AND section<>? AND (section='' OR ?='')"),
     other = db.prepare("SELECT name FROM results WHERE school_id=? AND class=? AND roll_key=? AND exam=? AND section=? AND name<>? AND (dob<>? OR dob='')"),
     now = one('SELECT MIN(uploaded) at FROM results WHERE school_id=? AND exam=?', school.id, exam).at || Date.now(), found = {};
   db.exec('BEGIN');
   try {
     for (const r of b.rows) {
-      const cls = normalizeClass(r.class), section = normalizeSection(r.section) || cls.section.slice(0, 10), key = rollKey(r.roll);
+      const cls = normalizeClass(r.class), section = normalizeSection(r.section) || cls.section.slice(0, 20), key = rollKey(r.roll);
       if (!cls.name || !key) continue;
       const marks = Object.fromEntries(Object.entries(r.marks || {}).map(([k, v]) => [clean(k, 60), typeof v === 'number' && Number.isFinite(v) ? Math.round(v * 100) / 100 : v === 'F' ? 'F' : 'ABS']));
       if (!Object.keys(marks).length) continue; // nothing to pass or fail

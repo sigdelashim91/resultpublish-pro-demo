@@ -1,5 +1,6 @@
 // Rules used by both the Excel import and the website, so what a parent types matches what the school uploaded.
 
+export const MAX_MARKS = 100; // one subject, theory and practical together
 export const CLASSES = ['Nursery', 'LKG', 'UKG', 'KG', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12'];
 const place = (c) => (CLASSES.indexOf(c) + 1 || 99);
 export const sortClasses = (list) => [...list].sort((a, b) => place(a) - place(b));
@@ -37,14 +38,14 @@ function readClass(value) {
   const compact = text.replace(/[.\s]/g, '');
   const whole = classWord(compact);
   if (whole) return { name: whole, section: '' };
-  const split = /^(\d{1,2}(?:ST|ND|RD|TH)?|[A-Z]+)[\s\-/(]+(?:SEC(?:TION)?[\s.:-]+)?([A-Z0-9]+)\)?$/.exec(text) || /^(\d{1,2})([A-Z])$/.exec(compact);
+  const split = /^(\d{1,2}(?:ST|ND|RD|TH)?|[A-Z]+)[\s\-/(,]+(?:SEC(?:TION)?[\s.:-]+)?([\p{L}\p{N}][\p{L}\p{M}\p{N} ]*)\)?$/u.exec(text) || /^(\d{1,2})([A-Z])$/.exec(compact);
   const name = split && classWord(split[1]);
   if (name) return { name, section: split[2] };
   return { name: text.slice(0, 20), section: '' };
 }
 
 const said = (t) => (/[\p{L}\p{N}]/u.test(t) ? t : ''); // a cell with only a dash or a dot is empty
-export const normalizeSection = (v) => said(ascii(v).replace(/["'“”‘’]/g, '').toUpperCase().replace(/^(SECTION|SEC)\b[\s.:-]*/, '').slice(0, 10));
+export const normalizeSection = (v) => said(ascii(v).replace(/["'“”‘’]/g, '').toUpperCase().replace(/^(SECTION|SEC)\b[\s.:-]*/, '').slice(0, 20));
 
 export function rollKey(v) {
   const t = said(ascii(v).toUpperCase().replace(/\s/g, ''));
@@ -62,7 +63,7 @@ export function oneStudent(rows, section) {
 // "A to G", "A-G", "A, B, C", "Red, Blue" -> ['A', ...]
 export function parseSections(text) {
   const out = [];
-  for (const part of ascii(text).toUpperCase().split(/[,;\n]+/)) {
+  for (const part of ascii(text).toUpperCase().split(/[,;/&\n]+/)) {
     const range = /^\s*([A-Z])\s*(?:TO|-|–)\s*([A-Z])\s*$/.exec(part);
     if (range && range[1] <= range[2]) {
       for (let c = range[1].charCodeAt(0); c <= range[2].charCodeAt(0); c++) out.push(String.fromCharCode(c));
@@ -105,7 +106,7 @@ const ROLES = [
   ['roll', /^(student)?(roll|rollno|rollnumber|rno|symbolno|symbolnumber|symbol|rn|रोलनं|रोल)$/],
   ['name', /^(student|students|full)?(name|fullname)(of(the)?students?)?$|^student$|^(विद्यार्थीको)?नाम$/],
   ['dob', /^(student)?(dob|dateofbirth|birthdate|birthday|bdate|जन्ममिति)(bs|ad)?$/],
-  ['section', /^(section|sec|div|सेक्सन)$/],
+  ['section', /^(section|sect|sec|div|सेक्सन)(name)?$/],
   ['phone', /^(parents?|guardians?|fathers?|mothers?|students?)?(tele)?(phone|mobile|contact)(no|number|num)?$|^(parents?|guardians?)(no|number|num)$/],
   ['class', /^(class|std|standard|कक्षा)(name)?$/],
 ];
@@ -123,6 +124,8 @@ export function detectColumns(headers, rows) {
     if (role && role[0] !== 'phone' && (taken.has(role[0]) || (hasRoll && /symbol/.test(key)))) return { index, title, role: 'ignore', reason: 'Already have it' }; // a symbol number beside a roll number is not a mark
     if (role) { taken.add(role[0]); return { index, title, role: role[0] }; }
     if (key === 'grade') return { index, title, role: 'grade', values };
+    if (/^(class|grade)(and)?(section|sec)$/.test(key)) return { index, title, role: 'both', values };
+    if (/^(group|house|stream|faculty)(name)?$/.test(key)) return { index, title, role: 'group', values };
     if (NOT_SUBJECT.test(key)) return { index, title, role: 'ignore', reason: 'Not a subject' };
     const readable = values.filter((v) => parseMark(v) !== undefined || clean(v)[0] === '#').length; // a column of #N/A is still marks
     if (values.length && readable < values.length / 2) return { index, title, role: 'ignore', reason: 'Not marks' };
@@ -134,6 +137,14 @@ export function detectColumns(headers, rows) {
     Object.assign(c, isClass ? { role: 'class' } : { role: 'ignore', reason: 'Not a subject' });
     delete c.values;
     if (isClass) taken.add('class');
+  }
+  // "Class/Section" holds "2 Sun", or only "Sun" beside a Class column. Group, House, Stream and Faculty are the section when there is no Section column.
+  for (const c of cols) if (c.role === 'both' || c.role === 'group') {
+    const role = c.role === 'both' && !taken.has('class') ? 'class' : 'section';
+    const fits = !taken.has(role) && (c.role === 'both' || (c.values.length > 0 && c.values.every((v) => /^\p{L}/u.test(clean(v)))));
+    Object.assign(c, fits ? { role } : { role: 'ignore', reason: 'Not a subject' });
+    delete c.values;
+    if (fits) taken.add(role);
   }
   return cols;
 }

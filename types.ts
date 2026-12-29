@@ -12,6 +12,8 @@ export interface DirectorySchool {
   logoUrl?: string;
 }
 
+export type ResultType = 'PERCENT' | 'GPA' | 'CGPA';
+
 export interface School {
   directoryId?: string;
   directoryOnly?: boolean;
@@ -29,6 +31,7 @@ export interface School {
   stampUrl?: string;
   marksheetTemplate: 'CLASSIC' | 'MODERN' | 'FORMAL' | 'CUSTOM';
   customTemplateUrl?: string;
+  resultType?: ResultType; // percentage when not chosen
   classes: string[];
   sections: Record<string, string[]>;
   optionalSubjects: Record<string, string[]>;

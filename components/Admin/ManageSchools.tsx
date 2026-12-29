@@ -1,7 +1,8 @@
 import DirectoryPicker from './DirectoryPicker';
 import React, { useState } from 'react';
 import { AlertTriangle, ArrowLeft, Check, Edit, Plus, Trash2, UploadCloud, X } from '../icons';
-import { AdminData, School } from '../../types';
+import { AdminData, ExamSummary, School } from '../../types';
+import { RESULT_TYPES } from '../../shared/grading.js';
 import { preparePicture } from '../../services/image';
 import { storageService } from '../../services/storage';
 import { CLASSES, parseSections } from '../../shared/normalize.js';
@@ -9,7 +10,7 @@ import { Logo } from '../Public/Logo';
 import { ExcelPicker, Picked, problemWith, sendResults } from './ExcelUpload';
 import { Confirm, input, label, ListInput } from './ui';
 
-const blank = (): School => ({ id: crypto.randomUUID?.() ?? `s${Date.now()}${Math.random().toString(36).slice(2)}`, name: '', district: '', address: '', phone: '', email: '', tagline: '', themeColor: '#2563eb', marksheetTemplate: 'CLASSIC', classes: [], sections: {}, optionalSubjects: {}, examTypes: ['First Term', 'Second Term', 'Final Examination'] });
+const blank = (): School => ({ id: crypto.randomUUID?.() ?? `s${Date.now()}${Math.random().toString(36).slice(2)}`, name: '', district: '', address: '', phone: '', email: '', tagline: '', themeColor: '#2563eb', marksheetTemplate: 'CLASSIC', resultType: 'PERCENT', classes: [], sections: {}, optionalSubjects: {}, examTypes: ['First Term', 'Second Term', 'Final Examination'] });
 const words = (t: string) => [...new Set(t.split(',').map((x) => x.trim()).filter(Boolean))];
 const panel = 'border-t border-gray-300 pt-6 pb-4';
 
@@ -31,7 +32,7 @@ const Picture = ({ field, name, hint, value, onChange, wide }: { field: string; 
   );
 };
 
-const SchoolForm = ({ start, saved, isNew, onDone }: { saved: School[]; start: School; isNew: boolean; onDone: (saved?: string) => void }) => {
+const SchoolForm = ({ start, saved, exams, isNew, onDone }: { saved: School[]; exams: ExamSummary[]; start: School; isNew: boolean; onDone: (saved?: string) => void }) => {
   const [s, setS] = useState(start), [excel, setExcel] = useState<Picked | null>(null), [error, setError] = useState(''), [busy, setBusy] = useState('');
   const set = (part: Partial<School>) => setS((x) => ({ ...x, ...part }));
   const text = (k: 'name' | 'district' | 'address' | 'phone' | 'email' | 'tagline', name: string, placeholder: string, rest = {}) => <div><label className={label} htmlFor={k}>{name}</label><input id={k} className={input} placeholder={placeholder} value={s[k] || ''} onChange={(e) => set({ [k]: e.target.value })} {...rest} /></div>;
@@ -39,7 +40,7 @@ const SchoolForm = ({ start, saved, isNew, onDone }: { saved: School[]; start: S
   const toggle = (c: string) => set({ classes: order.filter((x) => (x === c ? !s.classes.includes(c) : s.classes.includes(x))) });
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
-    const problem = problemWith(excel); if (problem) return setError(problem);
+    const problem = problemWith(excel, s.resultType); if (problem) return setError(problem);
     setError(''); setBusy('Saving school…');
     try {
       await storageService.saveSchool(s);
@@ -60,6 +61,16 @@ const SchoolForm = ({ start, saved, isNew, onDone }: { saved: School[]; start: S
         </div>
       </section>
       <section className={panel}>
+        <fieldset>
+          <legend className="text-lg font-semibold mb-4">How results are shown</legend>
+          <div className="grid sm:grid-cols-3 gap-3">{RESULT_TYPES.map((t) => { const on = (s.resultType || 'PERCENT') === t.id; return (
+            <label key={t.id} className={`flex flex-col p-4 border rounded cursor-pointer focus-within:ring-2 focus-within:ring-gray-900 ${on ? 'border-gray-900 bg-gray-100' : 'border-gray-500 hover:bg-gray-50'}`}>
+              <span className="flex items-center gap-2.5 font-semibold"><input type="radio" name="resultType" className="w-4 h-4 accent-gray-900" checked={on} onChange={() => set({ resultType: t.id as School['resultType'] })} /> {t.name}</span>
+              <span className="text-2xl font-medium tabular-nums mt-3">{t.example}</span><span className="text-sm text-gray-600 mt-1">{t.text}</span>
+            </label>); })}</div>
+        </fieldset>
+      </section>
+      <section className={panel}>
         <h2 className="text-lg font-semibold mb-4">Pictures</h2>
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
           <Picture field="logoUrl" name="School logo" hint="Shown on the marksheet" value={s.logoUrl} onChange={(logoUrl) => set({ logoUrl })} />
@@ -73,13 +84,13 @@ const SchoolForm = ({ start, saved, isNew, onDone }: { saved: School[]; start: S
         <div className="flex items-center justify-between mb-3"><h2 className="text-lg font-semibold">Classes</h2><button type="button" onClick={() => set({ classes: allOn ? [] : [...order] })} className="h-10 px-3 text-sm text-gray-600 hover:text-gray-900 underline underline-offset-4">{allOn ? 'Clear all' : 'Select all'}</button></div>
         <div className="grid grid-cols-4 sm:grid-cols-8 gap-2">{order.map((c) => <button type="button" key={c} aria-pressed={s.classes.includes(c)} onClick={() => toggle(c)} className={`h-11 rounded text-sm font-semibold border transition ${s.classes.includes(c) ? 'btn-accent border-transparent' : 'bg-white border-gray-500 text-gray-600 hover:bg-gray-100'}`}>{c}</button>)}</div>
         {s.classes.length > 0 && <>
-          <p className="text-sm text-gray-600 mt-5 mb-3">Sections and optional subjects can stay empty. For sections write “A, B, C” or “A to E”.</p>
+          <p className="text-sm text-gray-600 mt-5 mb-3">Sections and optional subjects can stay empty. For sections write “A to E”, or names with commas, such as “Sun, Moon, Jupiter”.</p>
           <div className="hidden sm:grid grid-cols-[5rem_1fr_1fr] gap-3 text-sm text-gray-600 mb-2"><span>Class</span><span>Sections</span><span>Optional subjects</span></div>
           <ul className="space-y-3 sm:space-y-2 max-h-96 overflow-y-auto thin-scroll p-1 -m-1">{s.classes.map((c) => <li key={c} className="grid sm:grid-cols-[5rem_1fr_1fr] gap-2 sm:gap-3 items-center"><span className="font-semibold">{c}</span>
-            <ListInput aria-label={`Sections of class ${c}`} placeholder="Sections, e.g. A to E" value={s.sections[c] || []} parse={parseSections} onSave={(v) => set({ sections: { ...s.sections, [c]: v } })} />
+            <ListInput aria-label={`Sections of class ${c}`} placeholder="A to E, or Sun, Moon" value={s.sections[c] || []} parse={parseSections} onSave={(v) => set({ sections: { ...s.sections, [c]: v } })} />
             <ListInput aria-label={`Optional subjects of class ${c}`} placeholder="Optional, e.g. Opt Math" value={s.optionalSubjects[c] || []} parse={words} onSave={(v) => set({ optionalSubjects: { ...s.optionalSubjects, [c]: v } })} /></li>)}</ul></>}
       </section>
-      <section className={panel}><h2 className="text-lg font-semibold mb-4">Results from Excel <span className="text-gray-500 font-normal text-base">(optional)</span></h2><ExcelPicker value={excel} onChange={setExcel} school={s} /></section>
+      <section className={panel}><h2 className="text-lg font-semibold mb-4">Results from Excel <span className="text-gray-500 font-normal text-base">(optional)</span></h2><ExcelPicker value={excel} onChange={setExcel} school={s} exams={exams} /></section>
       {error && <p role="alert" className="p-3 rounded bg-red-50 border border-red-500/40 text-red-800 text-sm flex gap-2"><AlertTriangle strokeWidth={1.5} size={18} className="shrink-0" />{error}</p>}
       <button disabled={!!busy} className="w-full sm:w-auto h-12 px-8 rounded btn-accent font-semibold disabled:opacity-60">{busy || 'Save school'}</button>
     </form>
@@ -88,7 +99,7 @@ const SchoolForm = ({ start, saved, isNew, onDone }: { saved: School[]; start: S
 
 const ManageSchools = ({ data, reload }: { data: AdminData; reload: () => Promise<void> }) => {
   const [edit, setEdit] = useState<{ school: School; isNew: boolean } | null>(null), [remove, setRemove] = useState<School | null>(null), [note, setNote] = useState('');
-  if (edit) return <SchoolForm saved={data.schools} key={edit.school.id} start={edit.school} isNew={edit.isNew} onDone={async (saved) => { await reload(); setNote(saved || ''); setEdit(null); window.scrollTo(0, 0); }} />;
+  if (edit) return <SchoolForm saved={data.schools} exams={data.exams} key={edit.school.id} start={edit.school} isNew={edit.isNew} onDone={async (saved) => { await reload(); setNote(saved || ''); setEdit(null); window.scrollTo(0, 0); }} />;
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between gap-3"><p className="text-gray-600 text-sm">{data.schools.length} {data.schools.length === 1 ? 'school' : 'schools'}</p><button onClick={() => { setNote(''); setEdit({ school: blank(), isNew: true }); }} className="h-11 px-4 rounded btn-accent font-semibold flex items-center gap-2"><Plus strokeWidth={1.5} size={18} /> Add school</button></div>

@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate, useNavigationType, useParams } from 'react-router-dom';
 import { AlertTriangle } from '../icons';
-import { School, StudentResult } from '../../types';
+import { ResultType, School, StudentResult } from '../../types';
 import { storageService } from '../../services/storage';
 import { useLook } from '../look';
 import { Garland, Stamp } from './Art';
@@ -10,15 +10,15 @@ import ResultCard from './ResultCard';
 import { Logo } from './Logo';
 import { flushSync } from 'react-dom';
 import { useMove, withTransition } from './nav';
+import { cgpaOf, gradeSheet } from '../../shared/grading.js';
 import Stage from './Stage';
 
 // Long names get a smaller size, so they never fill the screen
 const long = (name: string) => (name.length > 26 ? 'title-long' : '');
 
 // The answer first, large, with subject marks right inside. The full printable marksheet comes immediately below it.
-const Answer = ({ r, garland, exams }: { r: StudentResult; garland: boolean; exams?: React.ReactNode }) => {
-  const marks = Object.entries(r.marks).filter(([k, v]) => k !== 'total' && k !== 'rank' && v !== null && v !== undefined && String(v).trim() !== '');
-  const passed = r.status === 'PASS';
+const Answer = ({ r, all, type = 'PERCENT', garland, exams }: { r: StudentResult; all: StudentResult[]; type?: ResultType; garland: boolean; exams?: React.ReactNode }) => {
+  const { rows, passed, gpa } = gradeSheet(r, type), percent = type === 'PERCENT', { cgpa, semesters } = cgpaOf(all, r);
   return (
     <main className="answer">
       <div className="min-w-0">
@@ -26,26 +26,23 @@ const Answer = ({ r, garland, exams }: { r: StudentResult; garland: boolean; exa
         <h1 className={`title ${long(r.name)}`} tabIndex={-1} ref={(el) => el?.focus({ preventScroll: true })}>{r.name || `Roll ${r.roll}`}</h1>
         <p className="lead">Class {r.class}{r.section && ` ${r.section}`}, roll {r.roll}, {r.examType}</p>
         <button type="button" onClick={() => document.getElementById('marksheet')?.scrollIntoView({ behavior: 'smooth' })} className="btn mt-5 no-print">
-          See marksheet and PDF
+          {percent ? 'See marksheet and PDF' : 'See grade sheet and PDF'}
         </button>
       </div>
       <div className="card score"><div>
         {garland && passed && <Garland />}
-        <p className="percent"><span>{r.percentage.toFixed(2)}</span><span>%</span></p>
-        <div className="relative"><dl><div><dt>Total</dt><dd>{r.totalMarks} of {marks.length * r.fullMarks}</dd></div><div><dt>Position in class</dt><dd>{r.rank} of {r.classTotal}</dd></div>
+        <p className="percent"><span>{percent ? r.percentage.toFixed(2) : gpa === null ? 'NG' : gpa.toFixed(2)}</span><span>{percent ? '%' : type === 'GPA' ? ' GPA' : ' SGPA'}</span></p>
+        <div className="relative"><dl>{percent && <div><dt>Total</dt><dd>{r.totalMarks} of {rows.length * r.fullMarks}</dd></div>}{type === 'CGPA' && <div><dt>CGPA</dt><dd>{cgpa.toFixed(2)}, {semesters} {semesters === 1 ? 'semester' : 'semesters'}</dd></div>}<div><dt>Position in class</dt><dd>{r.rank} of {r.classTotal}</dd></div>
           <div><dt>Result</dt><dd className={passed ? 'text-green-700' : 'text-red-700'}>{passed ? 'Passed' : 'Not passed'}</dd></div></dl>{passed && <Stamp />}</div>
         <ul className="mt-4 pt-3 border-t border-black/15 space-y-1.5 text-sm">
-          {marks.map(([subject, val]) => {
-            const isFail = typeof val !== 'number' || val < r.passMarks;
-            return (
-              <li key={subject} className="flex items-center justify-between gap-3">
-                <span className="truncate">{subject}</span>
-                <span className={`font-semibold tabular-nums shrink-0 ${isFail ? 'text-red-700' : ''}`}>
-                  {typeof val === 'number' ? `${val} / ${r.fullMarks}` : val}
-                </span>
-              </li>
-            );
-          })}
+          {rows.map(({ subject, mark, grade, point, fail }) => (
+            <li key={subject} className="flex items-center justify-between gap-3">
+              <span className="truncate">{subject}</span>
+              <span className={`font-semibold tabular-nums shrink-0 ${fail ? 'text-red-700' : ''}`}>
+                {!percent ? (fail ? grade : `${grade}, ${point.toFixed(1)}`) : typeof mark === 'number' ? `${mark} / ${r.fullMarks}` : mark}
+              </span>
+            </li>
+          ))}
         </ul>
       </div></div>
     </main>
@@ -78,9 +75,9 @@ const CheckResult = () => {
   if (found) return (
     <div className="page print-flat" key="found">
       <Stage title="Result" trail={[{ to: '/', text: 'Home' }, { onClick: () => history.back(), text: found.school.name }, { text: 'Result' }]} className="short">
-        <Answer key={exam} r={found.results[exam]} garland={look === 'hills'} exams={found.results.length > 1 && <label className="exams">Exam <select value={exam} onChange={(e) => setExam(+e.target.value)}>{found.results.map((r, i) => <option key={r.id} value={i}>{r.examType}</option>)}</select></label>} />
+        <Answer key={exam} r={found.results[exam]} all={found.results} type={found.school.resultType} garland={look === 'hills'} exams={found.results.length > 1 && <label className="exams">Exam <select value={exam} onChange={(e) => setExam(+e.target.value)}>{found.results.map((r, i) => <option key={r.id} value={i}>{r.examType}</option>)}</select></label>} />
       </Stage>
-      <section id="marksheet" aria-label="Marksheet" className="paper print-flat"><ResultCard key={exam} result={found.results[exam]} school={found.school} /></section>
+      <section id="marksheet" aria-label="Marksheet" className="paper print-flat"><ResultCard key={exam} result={found.results[exam]} all={found.results} school={found.school} /></section>
       <Footer />
     </div>
   );

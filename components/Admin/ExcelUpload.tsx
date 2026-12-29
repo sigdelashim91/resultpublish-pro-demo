@@ -1,20 +1,25 @@
 import React, { useState } from 'react';
 import { AlertTriangle, Check, FileSpreadsheet, Trash2, UploadCloud, X } from '../icons';
-import { AdminData, School } from '../../types';
+import { AdminData, ExamSummary, ResultType, School } from '../../types';
+import { LEAST_PASS, SEMESTERS } from '../../shared/grading.js';
+import { MAX_MARKS } from '../../shared/normalize.js';
 import { ParsedExcel, readExcel } from '../../services/excel';
 import { storageService } from '../../services/storage';
 import { Confirm, input, label } from './ui';
 
 export const EXAMS = ['First Term', 'Second Term', 'Third Term', 'Half Yearly', 'Final Examination', 'Annual Examination', 'Monthly Test', 'Class Test', 'Unit Test'];
-export interface Picked { file: File; data: ParsedExcel; exam: string; full: string; pass: string; }
+export interface Picked { file: File; data: ParsedExcel; exam: string; full: string; pass: string; replace?: boolean; }
 
 const studentsIn = (d: ParsedExcel) => `${d.rows.length.toLocaleString('en-IN')} ${d.rows.length === 1 ? 'student' : 'students'}`;
 export async function sendResults(schoolId: string, p: Picked, onProgress?: (n: number) => void) {
-  const total = await storageService.saveResults({ schoolId, exam: p.exam.trim(), full: Number(p.full), pass: Number(p.pass), rows: p.data.rows }, onProgress);
-  return [`${studentsIn(p.data)} saved.`, total > p.data.rows.length && `${p.exam.trim()} now has ${total.toLocaleString('en-IN')} students, because those from earlier uploads stay. To remove them, delete the exam under Upload Excel, then upload the full file.`, 'You can now search them on the website.'].filter(Boolean).join(' ');
+  const total = await storageService.saveResults({ schoolId, exam: p.exam.trim(), full: Number(p.full), pass: Number(p.pass), rows: p.data.rows, replace: p.replace }, onProgress);
+  return [`${studentsIn(p.data)} saved.`, total > p.data.rows.length && `${p.exam.trim()} now has ${total.toLocaleString('en-IN')} students, because those from earlier uploads stay. To keep only this file, upload it again and tick “Remove them”.`, 'You can now search them on the website.'].filter(Boolean).join(' ');
 }
-export const problemWith = (p: Picked | null) => !p ? '' : p.data.unreadable.length ? `These marks cannot be read: ${p.data.unreadable.slice(0, 5).join(', ')}${p.data.unreadable.length > 5 ? ` and ${p.data.unreadable.length - 5} more` : ''}. Correct them in Excel, then choose the file again.` : !p.exam.trim() ? 'Please choose the exam for this Excel file.' : !(Number(p.full) > 0) || p.pass === '' || Number(p.pass) > Number(p.full) ? 'Pass marks must be between 0 and the full marks.' : p.data.outOf.some((n) => n !== Number(p.full)) ? `The file has marks out of ${p.data.outOf.join(' and ')}, but the full marks here are ${p.full}.` : p.data.highest > Number(p.full) ? `The file has a mark of ${p.data.highest}, above the full marks of ${p.full}.` : '';
+const leastPass = (full: string, type: ResultType = 'PERCENT') => Math.ceil(Number(full) * LEAST_PASS[type]) / 100;
+export const problemWith = (p: Picked | null, type?: ResultType) => !p ? '' : p.data.unreadable.length ? `These marks cannot be read: ${p.data.unreadable.slice(0, 5).join(', ')}${p.data.unreadable.length > 5 ? ` and ${p.data.unreadable.length - 5} more` : ''}. Correct them in Excel, then choose the file again.` : p.data.clashes.length ? `Two students have the same roll number. ${p.data.clashes.slice(0, 3).join('; ')}${p.data.clashes.length > 3 ? `; and ${p.data.clashes.length - 3} more` : ''}. If they are in different sections, write the section of each student in a Section column. Then choose the file again.` : !p.exam.trim() ? 'Please choose the exam for this Excel file.' : !(Number(p.full) > 0 && Number(p.full) <= MAX_MARKS) ? `Full marks must be between 1 and ${MAX_MARKS}.` : p.pass === '' || !(Number(p.pass) >= 0 && Number(p.pass) <= Number(p.full)) ? 'Pass marks must be between 0 and the full marks.' : Number(p.pass) < leastPass(p.full, type) ? `This school shows ${type} results, where a student needs at least ${LEAST_PASS[type!]}% to pass. Pass marks must be ${leastPass(p.full, type)} or more.` : p.data.outOf.some((n) => n !== Number(p.full)) ? `The file has marks out of ${p.data.outOf.join(' and ')}, but the full marks here are ${p.full}.` : p.data.highest > Number(p.full) ? `The file has a mark of ${p.data.highest}, above the full marks of ${p.full}.` : '';
 
+// A number box that cannot go past its limit
+const upTo = (v: string, max: number) => (Number(v) > max ? String(max) : v.replace('-', ''));
 const warnings = (d: ParsedExcel) => [
   d.noDob > 0 && `No readable date of birth, so they cannot open their result. Students: ${d.noDob}.`,
   d.skipped > 0 && `Left out, no roll number or class. Rows: ${d.skipped}.`,
@@ -25,15 +30,16 @@ const warnings = (d: ParsedExcel) => [
 ].filter(Boolean) as string[];
 
 // Choose the file, see what is inside, then set the exam and its marks.
-export const ExcelPicker = ({ value, onChange, school }: { value: Picked | null; onChange: (p: Picked | null) => void; school?: Partial<School> }) => {
+export const ExcelPicker = ({ value, onChange, school, exams }: { value: Picked | null; onChange: (p: Picked | null) => void; school?: Partial<School>; exams: ExamSummary[] }) => {
   const [busy, setBusy] = useState(false), [error, setError] = useState('');
   const choose = async (file?: File) => {
     if (!file) return;
     setError(''); setBusy(true);
-    try { onChange({ file, data: await readExcel(file), exam: value?.exam || '', full: value?.full || '100', pass: value?.pass || '35' }); } catch (e) { onChange(null); setError((e as Error).message); }
+    try { onChange({ file, data: await readExcel(file), exam: value?.exam || '', full: value?.full || '100', pass: value?.pass || String(LEAST_PASS[school?.resultType || 'PERCENT'] || 35) }); } catch (e) { onChange(null); setError((e as Error).message); }
     setBusy(false);
   };
-  const names = [...new Set([...(school?.examTypes || []), ...EXAMS])];
+  const names = [...new Set([...(school?.resultType === 'CGPA' ? SEMESTERS : []), ...(school?.examTypes || []), ...EXAMS])];
+  const saved = exams.find((e) => e.schoolId === school?.id && e.exam.toLowerCase() === value?.exam.trim().toLowerCase());
   return (
     <div className="space-y-4">
       {!value ? (
@@ -46,10 +52,12 @@ export const ExcelPicker = ({ value, onChange, school }: { value: Picked | null;
           <div className="flex items-start gap-3"><FileSpreadsheet strokeWidth={1.5} className="text-emerald-800 shrink-0 mt-0.5" size={18} /><div className="min-w-0 flex-grow"><p className="font-semibold break-words">{value.file.name}</p><p className="text-sm text-gray-600">{studentsIn(value.data)}. Subjects: {value.data.subjects.join(', ')}</p></div><button type="button" onClick={() => onChange(null)} aria-label="Remove file" className="p-2 -m-1 rounded text-gray-600 hover:bg-gray-200"><X strokeWidth={1.5} size={18} /></button></div>
           {warnings(value.data).length > 0 && <ul className="text-sm text-amber-800 bg-amber-50 border border-amber-500/30 rounded p-3 space-y-1">{warnings(value.data).map((w) => <li key={w}>{w}</li>)}</ul>}
           <div className="grid sm:grid-cols-[2fr_1fr_1fr] gap-3">
-            <div><label className={label} htmlFor="exam">Exam</label><input id="exam" list="exams" className={input} placeholder="Choose or type" value={value.exam} onChange={(e) => onChange({ ...value, exam: e.target.value })} /><datalist id="exams">{names.map((n) => <option key={n} value={n} />)}</datalist></div>
-            <div><label className={label} htmlFor="full">Full marks</label><input id="full" type="number" min="1" className={input} value={value.full} onChange={(e) => onChange({ ...value, full: e.target.value })} /></div>
-            <div><label className={label} htmlFor="pass">Pass marks</label><input id="pass" type="number" min="0" className={input} value={value.pass} onChange={(e) => onChange({ ...value, pass: e.target.value })} /></div>
+            <div><label className={label} htmlFor="exam">Exam</label><input id="exam" list="exams" className={input} placeholder="Choose or type" value={value.exam} onChange={(e) => onChange({ ...value, exam: e.target.value, replace: false })} /><datalist id="exams">{names.map((n) => <option key={n} value={n} />)}</datalist></div>
+            <div><label className={label} htmlFor="full">Full marks</label><input id="full" type="number" min="1" max={MAX_MARKS} className={input} value={value.full} onChange={(e) => onChange({ ...value, full: upTo(e.target.value, MAX_MARKS) })} /></div>
+            <div><label className={label} htmlFor="pass">Pass marks</label><input id="pass" type="number" min="0" max={value.full || MAX_MARKS} className={input} value={value.pass} onChange={(e) => onChange({ ...value, pass: upTo(e.target.value, Number(value.full) || MAX_MARKS) })} /></div>
           </div>
+          {saved && <div className="text-sm border border-gray-300 rounded p-3"><p>{saved.exam} already has {saved.students.toLocaleString('en-IN')} {saved.students === 1 ? 'student' : 'students'}. This file is added to them.</p>
+            <label className="mt-1 flex items-center gap-2.5 min-h-[44px] w-fit font-medium"><input type="checkbox" className="w-5 h-5" checked={!!value.replace} onChange={(e) => onChange({ ...value, replace: e.target.checked })} /> Remove them, and keep only this file</label></div>}
         </div>
       )}
       {error && <p role="alert" className="text-sm text-red-800 flex gap-2"><AlertTriangle strokeWidth={1.5} size={18} className="shrink-0" />{error}</p>}
@@ -59,7 +67,7 @@ export const ExcelPicker = ({ value, onChange, school }: { value: Picked | null;
 
 const ExcelUpload = ({ data, reload }: { data: AdminData; reload: () => Promise<void> }) => {
   const [id, setId] = useState(''), [picked, setPicked] = useState<Picked | null>(null), [progress, setProgress] = useState<number | null>(null), [note, setNote] = useState<{ ok: boolean; text: string } | null>(null), [remove, setRemove] = useState<{ schoolId: string; exam: string } | null>(null);
-  const school = data.schools.find((s) => s.id === id), problem = !id ? 'Please choose the school.' : problemWith(picked);
+  const school = data.schools.find((s) => s.id === id), problem = !id ? 'Please choose the school.' : problemWith(picked, school?.resultType);
   const send = async () => {
     if (!picked || problem) return setNote({ ok: false, text: problem });
     setNote(null); setProgress(0);
@@ -70,7 +78,7 @@ const ExcelUpload = ({ data, reload }: { data: AdminData; reload: () => Promise<
     <div className="space-y-5">
       <section className="border-t border-gray-300 pt-6 space-y-4">
         <div><label className={label} htmlFor="school">School</label><select id="school" className={input} value={id} onChange={(e) => { setId(e.target.value); setNote(null); }}><option value="" className="text-gray-900">Choose school</option>{data.schools.map((s) => <option key={s.id} value={s.id} className="text-gray-900">{s.name}</option>)}</select></div>
-        <ExcelPicker value={picked} onChange={(p) => { setPicked(p); setNote(null); }} school={school} />
+        <ExcelPicker value={picked} onChange={(p) => { setPicked(p); setNote(null); }} school={school} exams={data.exams} />
         {note && <p role={note.ok ? 'status' : 'alert'} className={`p-3 rounded border text-sm flex gap-2 ${note.ok ? 'bg-emerald-50 border-emerald-500/40 text-emerald-800' : 'bg-red-50 border-red-500/40 text-red-800'}`}>{note.ok ? <Check strokeWidth={1.5} size={18} className="shrink-0" /> : <AlertTriangle strokeWidth={1.5} size={18} className="shrink-0" />}{note.text}</p>}
         {picked && <button onClick={send} disabled={progress !== null} className="h-12 px-6 rounded btn-accent font-semibold disabled:opacity-60">{progress === null ? 'Upload results' : `Saving ${Math.round(progress * 100)}%`}</button>}
       </section>

@@ -201,7 +201,8 @@ test('replaced pictures go, old listing links open the school, and one IPv6 home
 test('the Excel reader names what is written twice', async () => {
   const { readExcel } = await import('./services/excel.ts');
   const r = await readExcel(new File(['Roll,Name,Class,Section,DOB,Science,Science\n5,A,10,A,2067-04-12,60,20\n05,B,X,a,2067-05-05,70,30\n5,C,10,B,2067-06-06,70,30\n'], 'a.csv'));
-  assert.deepEqual([r.rows.length, r.repeated], [3, ['subject Science', 'roll 5 in class 10 A']]);
+  assert.deepEqual([r.rows.length, r.repeated, r.clashes], [3, ['subject Science'], ['roll 5 in class 10 A: A and B']]);
+  assert.deepEqual((await readExcel(new File(['Roll,Name,Class,DOB,Science\n5,A,10,2067-04-12,60\n05,a,X,2067-05-05,70\n'], 'a.csv'))).repeated, ['roll 5 in class 10']);
 });
 test('an exam without sections and one with them belong to the same student', async () => {
   const up = (exam, ...rows) => call('POST', '/api/admin/results', { schoolId: 's1', exam, full: 100, pass: 35, last: true, rows: rows.map((r) => ({ roll: 31, class: '3', dob: '2070-04-12', marks: { A: 50 }, ...r })) });
@@ -219,6 +220,20 @@ test('GPA columns are not subjects, a percent is out of 100, and old Mac dates a
 test('admission numbers and fees are not marks, and a date may end in BS or AD', async () => {
   const r = await excel('Roll,Name,Class,DOB,Maths,Admission No,Fee,Ward No.,House\n1,A,10,2067-04-12 BS,80,45,50,3,2\n2,B,10,2067/4/12 (B.S.),80,46,50,3,2\n3,C,10,28/7/2010 A.D.,80,47,50,3,2\n4,D,10,2067-04-12BS,80,47,50,3,2\n');
   assert.deepEqual([r.subjects, r.rows.map((x) => x.dob)], [['Maths'], ['2067-04-12', '2067-04-12', '2010-07-28', '2067-04-12']]);
+});
+test('sections with names are found wherever the school writes them', async () => {
+  const X = await import('xlsx'), D = '2067-04-12', read = async (sheets, merges = []) => { const b = X.utils.book_new(); for (const [n, rows] of Object.entries(sheets)) { const s = X.utils.aoa_to_sheet(rows); s['!merges'] = merges.map((m) => X.utils.decode_range(m)); X.utils.book_append_sheet(b, s, n); } const r = await excel(new File([X.write(b, { type: 'buffer', bookType: 'xlsx' })], 'a.xlsx')); return [r.rows.map((x) => { const c = normalizeClass(x.class); return `${c.name} ${x.section || c.section}`.trim(); }), r.clashes.length]; };
+  const two = [['2 SUN', '2 MOON'], 0], top = ['Roll', 'Name', 'Class', 'DOB', 'Maths'], a = [5, 'A', 2, D, 50], b = [5, 'Ramesh', 2, D, 60];
+  for (const h of ['Section', 'Section Name', 'House', 'Group', 'Class/Section']) assert.deepEqual(await read({ S: [[...top, h], [...a, 'Sun'], [...b, 'Moon']] }), two, h);
+  assert.deepEqual(await read({ S: [['Roll', 'Name', 'Class/Section', 'DOB', 'Maths'], [5, 'A', '2 Sun', D, 50], [5, 'B', '2-Moon', D, 50]] }), two);
+  assert.deepEqual(await read({ Sun: [top, a], Moon: [top, b] }), two); assert.deepEqual(await read({ Sheet1: [top, a], Sheet2: [top, b] }), [['2', '2'], 1]);
+  assert.deepEqual(await read({ S: [['Class: 2', '', 'Section: Sun'], ['Roll', 'Name', 'DOB', 'Maths'], [5, 'A', D, 50], ['Class 2 Moon'], ['Roll', 'Name', 'DOB', 'Maths'], [5, 'B', D, 50]] }), two);
+  assert.deepEqual(await read({ S: [['Class', 'Section', 'Roll', 'Name', 'DOB', 'Maths'], ['Nursery', 'Sun', 1, 'A', D, 50], ['', '', 2, 'B', D, 50], [8, 'Moon', 1, 'C', D, 50], ['', '', 2, 'E', D, 50]].map((r) => r.map((v) => (v === '' ? null : v))) }, ['A2:A3', 'B2:B3', 'A4:A5', 'B4:B5']), [['Nursery SUN', 'Nursery SUN', '8 MOON', '8 MOON'], 0]);
+});
+test('full marks stop at 100, and the way to show results is kept', async () => {
+  assert.equal((await call('POST', '/api/admin/results', { schoolId: 's1', exam: 'Over', full: 101, pass: 35, rows: [] })).status, 400);
+  for (const [sent, kept] of [['GPA', 'GPA'], ['CGPA', 'CGPA'], ['x', 'PERCENT'], [undefined, 'PERCENT']]) assert.equal((await call('PUT', '/api/admin/schools/kind', { name: 'Kind', district: 'Kaski', resultType: sent })).body.resultType, kept);
+  await call('DELETE', '/api/admin/schools/kind');
 });
 test('images cannot reach other files; deleting works', async () => {
   assert.equal((await fetch(`${base}/images/..%2Fresults.sqlite`)).status, 404); assert.equal((await fetch(`${base}/images/results.sqlite`)).status, 404);

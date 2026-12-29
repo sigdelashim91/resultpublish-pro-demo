@@ -1,7 +1,7 @@
 import { AdminData, AuditLog, DirectorySchool, Look, School, Social, StudentResult, Suggestion } from '../types';
 import nawalpurRaw from '../shared/nawalpur.json';
 import { normalizeSchool, schoolMatches } from '../shared/schoolSearch.js';
-import { normalizeClass, normalizeDob, normalizeSection, oneStudent, rollKey, sortClasses } from '../shared/normalize.js';
+import { MAX_MARKS, normalizeClass, normalizeDob, normalizeSection, oneStudent, rollKey, sortClasses } from '../shared/normalize.js';
 import { sameDay } from '../shared/bsDate.js';
 import { tidySocial } from '../shared/social.js';
 
@@ -34,6 +34,7 @@ export interface Upload {
   full: number;
   pass: number;
   rows: UploadRow[];
+  replace?: boolean; // the results saved for this exam make way for this file
 }
 
 interface StoredResult {
@@ -126,7 +127,7 @@ const SAMPLE_ROWS: UploadRow[] = [
 function makeStoredResults(schoolId: string, exam: string, rows: UploadRow[], now: number): StoredResult[] {
   return rows.map((r) => {
     const cls = normalizeClass(r.class);
-    const sec = normalizeSection(r.section) || cls.section.slice(0, 10);
+    const sec = normalizeSection(r.section) || cls.section.slice(0, 20);
     const g = grade(r.marks, 100, 35);
     return {
       schoolId,
@@ -204,39 +205,60 @@ function seedState(): DemoState {
   };
 }
 
-// The state as last read or written, with its text. Another tab may save at any time, so the text is compared on every read.
-let memory: DemoState | null = null;
-let memoryRaw: string | null = null;
+// The demo lives in IndexedDB of this browser, which has room for far more students than localStorage.
+// 'main' holds everything but the results; 'results' is read again only when its stamp has changed, also by another tab.
+type Main = Omit<DemoState, 'results'> & { stamp: string };
+let cache: { stamp: string; results: StoredResult[] } | undefined;
+let opened: Promise<IDBDatabase> | undefined;
+let unsaved: DemoState | undefined; // storage is blocked: the demo lasts until the page is closed
 
-function loadState(): DemoState {
-  let raw: string | null = null;
-  try { raw = localStorage.getItem(STORE_KEY); } catch { /* storage is blocked: the demo lasts until the page is closed */ }
-  if (memory && raw === memoryRaw) return memory;
+const answer = <T,>(r: IDBRequest<T>) => new Promise<T>((ok, no) => { r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
+const open = () => (opened ??= new Promise<IDBDatabase>((ok, no) => {
+  const r = indexedDB.open('rp_demo', 1);
+  r.onupgradeneeded = () => { r.result.createObjectStore('state'); };
+  r.onsuccess = () => { r.result.onclose = () => { opened = undefined; }; ok(r.result); };
+  r.onerror = () => no(r.error);
+}).catch((e) => { opened = undefined; throw e; }));
+
+// The samples, or what an earlier version of the demo kept in localStorage
+function firstState(): DemoState {
   try {
-    const parsed = JSON.parse(raw || 'null') as DemoState | null;
-    if (Array.isArray(parsed?.schools) && Array.isArray(parsed?.results)) {
-      memoryRaw = raw;
-      return (memory = parsed!);
-    }
-  } catch { /* damaged: start again */ }
-  const initial = seedState();
-  try { saveState(initial); } catch { /* full: the samples can still be shown */ }
-  return initial;
+    const old = JSON.parse(localStorage.getItem(STORE_KEY) || 'null') as DemoState | null;
+    if (Array.isArray(old?.schools) && Array.isArray(old?.results)) return old!;
+  } catch { /* blocked or damaged */ }
+  return seedState();
 }
 
-function saveState(state: DemoState) {
-  const raw = JSON.stringify(state);
+async function read(): Promise<DemoState> {
+  let base: IDBDatabase;
+  try { base = await open(); } catch { return (unsaved ??= firstState()); }
+  const box = base.transaction('state').objectStore('state'), main = await answer<Main | undefined>(box.get('main'));
+  if (!main) return change((state) => state);
+  if (cache?.stamp !== main.stamp) cache = { stamp: main.stamp, results: await answer<StoredResult[]>(box.get('results')) };
+  return { ...main, results: cache.results };
+}
+
+// Reads, changes and saves in one step, so two tabs cannot undo each other. An error inside `edit` saves nothing.
+// `state.results` must be given a new list, never changed in place: that is how a change of the results is noticed.
+async function change<T>(edit: (state: DemoState) => T): Promise<T> {
+  let base: IDBDatabase;
+  try { base = await open(); } catch { return edit((unsaved ??= firstState())); }
+  const step = base.transaction('state', 'readwrite'), box = step.objectStore('state');
+  const saved = new Promise<void>((ok, no) => { step.oncomplete = () => ok(); step.onabort = () => no(step.error); });
+  saved.catch(() => {});
+  const main = await answer<Main | undefined>(box.get('main'));
+  const before = main && (cache?.stamp === main.stamp ? cache.results : await answer<StoredResult[]>(box.get('results')));
+  const state: DemoState = main ? { ...main, results: before! } : firstState();
+  let result: T, stamp = main?.stamp || '';
   try {
-    localStorage.setItem(STORE_KEY, raw);
-    memoryRaw = raw;
-  } catch (e) {
-    if ((e as Error).name !== 'SecurityError') {
-      memory = null; // forget the change that could not be kept
-      throw new ApiError('This was not saved, because the storage of this browser is full. Use fewer pictures, or delete old results first.', 507);
-    }
-    memoryRaw = null;
-  }
-  memory = state;
+    result = edit(state);
+    if (state.results !== before) { stamp = `${Date.now()} ${Math.random()}`; box.put(state.results, 'results'); }
+    box.put({ ...state, results: undefined, stamp }, 'main');
+  } catch (e) { step.abort(); throw e; }
+  try { await saved; } catch { throw new ApiError('This was not saved, because this device has no space left. Free some space, then try again.', 507); }
+  cache = { stamp, results: state.results };
+  if (!main) try { localStorage.removeItem(STORE_KEY); } catch { /* blocked */ }
+  return result;
 }
 
 // Every entry has its own id, also two in the same millisecond. Only the last 50 are shown, so only those are kept.
@@ -269,7 +291,7 @@ export const storageService = {
   directory: async (): Promise<DirectorySchool[]> => directory,
 
   searchSchools: async (q: string): Promise<School[]> => {
-    const state = loadState();
+    const state = await read();
     const linked = new Set<string>();
     const explicit = new Set(state.schools.map((s) => s.directoryId).filter(Boolean) as string[]);
     const live = state.schools.map((s) => {
@@ -303,7 +325,7 @@ export const storageService = {
   knownSchool: (id: string) => known.get(id),
 
   getSchool: async (id: string): Promise<School> => {
-    const state = loadState();
+    const state = await read();
     const entry = id.startsWith('listing-') ? byCode.get(id.slice('listing-'.length)) : undefined;
     // an old link to a listing opens the school that has the results
     const found = entry ? state.schools.find((s) => s.directoryId === entry.directoryId) || state.schools.find((s) => entryFor(s) === entry) : state.schools.find((s) => s.id === id);
@@ -332,26 +354,26 @@ export const storageService = {
   },
 
   getLook: async (): Promise<{ look: Look; social: Social }> => {
-    const state = loadState();
+    const state = await read();
     return { look: state.look, social: state.social };
   },
 
   saveSocial: async (social: Social): Promise<{ look: Look; social: Social }> => {
-    const state = loadState();
-    state.social = tidySocial(social);
-    saveState(state);
-    return { look: state.look, social: state.social };
+    return change((state) => {
+      state.social = tidySocial(social);
+      return { look: state.look, social: state.social };
+    });
   },
 
   saveLook: async (look: Look): Promise<{ look: Look }> => {
-    const state = loadState();
-    state.look = look;
-    saveState(state);
-    return { look };
+    return change((state) => {
+      state.look = look;
+      return { look };
+    });
   },
 
   findResult: async (q: { schoolId: string; class: string; section: string; roll: string; dob: string }): Promise<{ school: School; results: StudentResult[] }> => {
-    const state = loadState();
+    const state = await read();
     const cls = normalizeClass(q.class).name;
     const key = rollKey(q.roll);
     const section = normalizeSection(q.section);
@@ -413,10 +435,10 @@ export const storageService = {
   sendSuggestion: async (message: string) => {
     const text = clean(message, 1000);
     if (!text) throw new ApiError('Please write something first.', 400);
-    const state = loadState();
-    state.suggestions.unshift({ id: Date.now(), message: text, timestamp: Date.now() });
-    saveState(state);
-    return { ok: true };
+    return change((state) => {
+      state.suggestions.unshift({ id: Date.now(), message: text, timestamp: Date.now() });
+      return { ok: true };
+    });
   },
 
   login: async (user: string, pass: string, _code: string) => {
@@ -435,7 +457,7 @@ export const storageService = {
   },
 
   getAdmin: async (): Promise<AdminData> => {
-    const state = loadState();
+    const state = await read();
     const schools = state.schools.map((s) => {
       const mine = state.results.filter((r) => r.schoolId === s.id);
       return {
@@ -463,103 +485,105 @@ export const storageService = {
 
   // the same rules as saveSchool in api.mjs
   saveSchool: async (s: School): Promise<School> => {
-    const state = loadState();
-    const others = state.schools.filter((x) => x.id !== s.id);
-    if (!clean(s.name) || !clean(s.district)) throw new ApiError('School name and district are required.', 400);
-    if (s.directoryId && others.some((x) => x.directoryId === s.directoryId)) throw new ApiError('This directory entry is already linked. Edit the saved school instead.', 409);
-    const place = (x: School) => [x.name, x.district, x.address].map((v) => clean(v)).join('|').toLowerCase();
-    if (others.some((x) => place(x) === place(s))) throw new ApiError('Another school has this name and place. Write a fuller address, so parents can tell them apart.', 409);
-    const idx = state.schools.findIndex((x) => x.id === s.id);
-    // a form opened before an upload does not know the new classes and exams
-    const mine = state.results.filter((r) => r.schoolId === s.id), sections = { ...s.sections };
-    for (const r of mine) if (r.section && !sections[r.class]?.includes(r.section)) sections[r.class] = [...(sections[r.class] || []), r.section].sort();
-    const saved: School = {
-      ...s,
-      sections,
-      classes: sortClasses([...new Set([...(s.classes || []).map((c) => clean(c, 20)).filter(Boolean), ...mine.map((r) => r.class)])]),
-      examTypes: [...new Set([...(s.examTypes || []).map((e) => clean(e, 60)).filter(Boolean), ...mine.map((r) => r.exam)])],
-      created: idx >= 0 ? state.schools[idx].created : Date.now(),
-    };
-    if (idx >= 0) state.schools[idx] = saved;
-    else state.schools.unshift(saved);
-    log(state, idx >= 0 ? 'School updated' : 'School added', saved.name);
-    saveState(state);
-    known.set(saved.id, saved);
-    return saved;
+    return change((state) => {
+      const others = state.schools.filter((x) => x.id !== s.id);
+      if (!clean(s.name) || !clean(s.district)) throw new ApiError('School name and district are required.', 400);
+      if (s.directoryId && others.some((x) => x.directoryId === s.directoryId)) throw new ApiError('This directory entry is already linked. Edit the saved school instead.', 409);
+      const place = (x: School) => [x.name, x.district, x.address].map((v) => clean(v)).join('|').toLowerCase();
+      if (others.some((x) => place(x) === place(s))) throw new ApiError('Another school has this name and place. Write a fuller address, so parents can tell them apart.', 409);
+      const idx = state.schools.findIndex((x) => x.id === s.id);
+      // a form opened before an upload does not know the new classes and exams
+      const mine = state.results.filter((r) => r.schoolId === s.id), sections = { ...s.sections };
+      for (const r of mine) if (r.section && !sections[r.class]?.includes(r.section)) sections[r.class] = [...(sections[r.class] || []), r.section].sort();
+      const saved: School = {
+        ...s,
+        sections,
+        classes: sortClasses([...new Set([...(s.classes || []).map((c) => clean(c, 20)).filter(Boolean), ...mine.map((r) => r.class)])]),
+        examTypes: [...new Set([...(s.examTypes || []).map((e) => clean(e, 60)).filter(Boolean), ...mine.map((r) => r.exam)])],
+        created: idx >= 0 ? state.schools[idx].created : Date.now(),
+      };
+      if (idx >= 0) state.schools[idx] = saved;
+      else state.schools.unshift(saved);
+      log(state, idx >= 0 ? 'School updated' : 'School added', saved.name);
+      known.set(saved.id, saved);
+      return saved;
+    });
   },
 
   deleteSchool: async (id: string) => {
-    const state = loadState();
-    const found = state.schools.find((s) => s.id === id);
-    state.schools = state.schools.filter((s) => s.id !== id);
-    state.results = state.results.filter((r) => r.schoolId !== id);
-    if (found) log(state, 'School removed', found.name, 'warning');
-    saveState(state);
-    known.delete(id);
-    return { ok: true };
+    return change((state) => {
+      const found = state.schools.find((s) => s.id === id);
+      state.schools = state.schools.filter((s) => s.id !== id);
+      state.results = state.results.filter((r) => r.schoolId !== id);
+      if (found) log(state, 'School removed', found.name, 'warning');
+      known.delete(id);
+      return { ok: true };
+    });
   },
 
   deleteExam: async (schoolId: string, exam: string) => {
-    const state = loadState();
-    state.results = state.results.filter((r) => !(r.schoolId === schoolId && r.exam === exam));
-    log(state, 'Exam removed', exam, 'warning');
-    saveState(state);
-    return { ok: true };
+    return change((state) => {
+      state.results = state.results.filter((r) => !(r.schoolId === schoolId && r.exam === exam));
+      log(state, 'Exam removed', exam, 'warning');
+      return { ok: true };
+    });
   },
 
   // the same rules as saveResults in api.mjs; nothing in the state changes until every row is accepted
-  saveResults: async ({ schoolId, exam: typed, full, pass, rows }: Upload, onProgress?: (share: number) => void) => {
-    const state = loadState();
-    const school = state.schools.find((s) => s.id === schoolId);
-    if (!school) throw new ApiError('School not found.', 404);
-    const exam = school.examTypes.find((e) => e.toLowerCase() === clean(typed, 60).toLowerCase()) || clean(typed, 60);
-    if (!exam) throw new ApiError('Please choose the exam.', 400);
-    if (!(full > 0 && pass >= 0 && pass <= full)) throw new ApiError('Pass marks must be between 0 and the full marks.', 400);
-    const inExam = state.results.filter((r) => r.schoolId === schoolId && r.exam === exam);
-    const now = inExam.length ? Math.min(...new Set(inExam.map((r) => r.uploaded))) : Date.now();
-    const foundClasses: Record<string, Set<string>> = {};
-    const id = (cls: string, key: string, section: string) => `${schoolId}|${cls}|${key}|${section}|${exam}`;
-    const map = new Map(state.results.map((r) => [`${r.schoolId}|${r.class}|${r.rollKey}|${r.section}|${r.exam}`, r]));
-    const allSections = new Set(inExam.map((r) => r.section));
-    let count = 0;
-    for (const r of rows) {
-      const cls = normalizeClass(r.class);
-      const section = normalizeSection(r.section) || cls.section.slice(0, 10);
-      const key = rollKey(r.roll);
-      if (!cls.name || !key) continue;
-      const marks = Object.fromEntries(
-        Object.entries(r.marks || {}).map(([k, v]) => [clean(k, 60), typeof v === 'number' && Number.isFinite(v) ? Math.round(v * 100) / 100 : v === 'F' ? 'F' : 'ABS']),
-      );
-      if (!Object.keys(marks).length) continue;
-      const wrong = Object.entries(marks).find(([, m]) => typeof m === 'number' && (m < 0 || m > full));
-      if (wrong) throw new ApiError(`Nothing was saved. ${wrong[0]} for roll ${clean(r.roll, 30)} is ${wrong[1]}. Marks must be between 0 and ${full}.`, 400);
-      const g = grade(marks, full, pass), dob = normalizeDob(r.dob), name = clean(r.name, 120);
-      for (const other of section ? [''] : allSections) { // the same student, uploaded once with a section and once without
-        const was = other !== section && map.get(id(cls.name, key, other));
-        if (was && dob && was.dob === dob && was.name === name) map.delete(id(cls.name, key, other));
+  saveResults: async ({ schoolId, exam: typed, full, pass, rows, replace }: Upload, onProgress?: (share: number) => void) => {
+    return change((state) => {
+      const school = state.schools.find((s) => s.id === schoolId);
+      if (!school) throw new ApiError('School not found.', 404);
+      const exam = school.examTypes.find((e) => e.toLowerCase() === clean(typed, 60).toLowerCase()) || clean(typed, 60);
+      if (!exam) throw new ApiError('Please choose the exam.', 400);
+      if (!(full > 0 && full <= MAX_MARKS)) throw new ApiError(`Full marks must be between 1 and ${MAX_MARKS}.`, 400);
+      if (!(pass >= 0 && pass <= full)) throw new ApiError('Pass marks must be between 0 and the full marks.', 400);
+      const inExam = state.results.filter((r) => r.schoolId === schoolId && r.exam === exam);
+      const now = inExam.length ? Math.min(...new Set(inExam.map((r) => r.uploaded))) : Date.now();
+      const foundClasses: Record<string, Set<string>> = {};
+      const id = (cls: string, key: string, section: string) => `${schoolId}|${cls}|${key}|${section}|${exam}`;
+      const map = new Map(state.results.filter((r) => !(replace && r.schoolId === schoolId && r.exam === exam)).map((r) => [`${r.schoolId}|${r.class}|${r.rollKey}|${r.section}|${r.exam}`, r]));
+      const allSections = new Set(inExam.map((r) => r.section));
+      let count = 0, clashes = 0, example = '';
+      for (const r of rows) {
+        const cls = normalizeClass(r.class);
+        const section = normalizeSection(r.section) || cls.section.slice(0, 20);
+        const key = rollKey(r.roll);
+        if (!cls.name || !key) continue;
+        const marks = Object.fromEntries(
+          Object.entries(r.marks || {}).map(([k, v]) => [clean(k, 60), typeof v === 'number' && Number.isFinite(v) ? Math.round(v * 100) / 100 : v === 'F' ? 'F' : 'ABS']),
+        );
+        if (!Object.keys(marks).length) continue;
+        const wrong = Object.entries(marks).find(([, m]) => typeof m === 'number' && (m < 0 || m > full));
+        if (wrong) throw new ApiError(`Nothing was saved. ${wrong[0]} for roll ${clean(r.roll, 30)} is ${wrong[1]}. Marks must be between 0 and ${full}.`, 400);
+        const g = grade(marks, full, pass), dob = normalizeDob(r.dob), name = clean(r.name, 120);
+        for (const other of section ? [''] : allSections) { // the same student, uploaded once with a section and once without
+          const was = other !== section && map.get(id(cls.name, key, other));
+          if (was && dob && was.dob === dob && was.name === name) map.delete(id(cls.name, key, other));
+        }
+        const taken = map.get(id(cls.name, key, section));
+        if (taken && taken.name !== name && (taken.dob !== dob || !taken.dob)) { clashes++; example ||= `roll ${clean(r.roll, 30)} in class ${cls.name}${section && ` ${section}`} is saved as ${taken.name || 'a student without a name'}, but this file says ${name || 'nothing'}`; continue; }
+        map.set(id(cls.name, key, section), { schoolId, class: cls.name, rollKey: key, section, exam, roll: clean(r.roll, 30), name, dob, marks, full, pass, total: g.total, percentage: g.percentage, passed: g.passed, uploaded: now });
+        allSections.add(section);
+        (foundClasses[cls.name] ??= new Set()).add(section);
+        count++;
       }
-      const taken = map.get(id(cls.name, key, section));
-      if (taken && taken.name !== name && (taken.dob !== dob || !taken.dob)) throw new ApiError(`Nothing was saved. Roll ${clean(r.roll, 30)} in class ${cls.name}${section && ` ${section}`} is already ${taken.name || 'another student'}, and this file gives it to ${name || 'someone else'}. ${section ? 'Check the roll numbers.' : 'If they are in different sections, add a Section column to the file.'} If you corrected both the name and the birth date, delete this exam first.`, 409);
-      map.set(id(cls.name, key, section), { schoolId, class: cls.name, rollKey: key, section, exam, roll: clean(r.roll, 30), name, dob, marks, full, pass, total: g.total, percentage: g.percentage, passed: g.passed, uploaded: now });
-      allSections.add(section);
-      (foundClasses[cls.name] ??= new Set()).add(section);
-      count++;
-    }
-    state.results = [...map.values()];
+      if (clashes) throw new ApiError(`Nothing was saved. ${exam} already has other students with ${clashes === 1 ? 'the same roll number' : `${clashes.toLocaleString('en-IN')} of these roll numbers`}: ${example}. To use this file instead of the saved results, tick “Remove them” under the exam.`, 409);
+      state.results = [...map.values()];
 
-    for (const [c, set] of Object.entries(foundClasses)) {
-      if (!school.classes.includes(c)) school.classes.push(c);
-      const names = [...new Set([...(school.sections[c] || []), ...set])].filter(Boolean).sort();
-      if (names.length) school.sections[c] = names;
-    }
-    school.classes = sortClasses(school.classes);
-    if (!school.examTypes.includes(exam)) school.examTypes.push(exam);
-    log(state, 'Results uploaded', `${school.name}, ${exam}: ${count} student results`);
-    saveState(state);
-    const totalForSchool = state.results.filter((r) => r.schoolId === school.id).length;
-    known.set(school.id, { ...school, students: totalForSchool });
-    onProgress?.(1);
-    return state.results.filter((r) => r.schoolId === school.id && r.exam === exam).length; // earlier uploads included
+      for (const [c, set] of Object.entries(foundClasses)) {
+        if (!school.classes.includes(c)) school.classes.push(c);
+        const names = [...new Set([...(school.sections[c] || []), ...set])].filter(Boolean).sort();
+        if (names.length) school.sections[c] = names;
+      }
+      school.classes = sortClasses(school.classes);
+      if (!school.examTypes.includes(exam)) school.examTypes.push(exam);
+      log(state, 'Results uploaded', `${school.name}, ${exam}: ${count} student results`);
+      const totalForSchool = state.results.filter((r) => r.schoolId === school.id).length;
+      known.set(school.id, { ...school, students: totalForSchool });
+      onProgress?.(1);
+      return state.results.filter((r) => r.schoolId === school.id && r.exam === exam).length; // earlier uploads included
+    });
   },
 
   saveExcel: async (_school: string, _exam: string, _file: File) => ({ ok: true }),

@@ -2,13 +2,15 @@
 import React, { useRef, useState } from 'react';
 import { StudentResult, School } from '../../types';
 import { Download, Printer } from '../icons';
+import { cgpaOf, gradeSheet } from '../../shared/grading.js';
 
 interface ResultCardProps {
   result: StudentResult;
+  all: StudentResult[]; // every exam of this student, for the CGPA
   school: School;
 }
 
-const ResultCard: React.FC<ResultCardProps> = ({ result, school }) => {
+const ResultCard: React.FC<ResultCardProps> = ({ result, all, school }) => {
   const marksheetRef = useRef<HTMLDivElement>(null);
   const [busy, setBusy] = useState(false);
 
@@ -43,23 +45,16 @@ const ResultCard: React.FC<ResultCardProps> = ({ result, school }) => {
     setBusy(false);
   };
 
-  // Filter keys: Exclude 'total', 'rank', AND empty marks
-  const subjectKeys = Object.keys(result.marks).filter(k => {
-      if (k === 'total' || k === 'rank') return false;
-      const val = result.marks[k];
-      if (val === null || val === undefined) return false;
-      if (typeof val === 'string' && val.trim() === '') return false;
-      return true;
-  });
+  const type = school.resultType || 'PERCENT', percent = type === 'PERCENT', { rows, passed, gpa } = gradeSheet(result, type), points = gpa === null ? 'NG' : gpa.toFixed(2);
 
   const optional = new Set((school.optionalSubjects?.[result.class] || []).map((x) => x.toLowerCase()));
-  const many = subjectKeys.length > 7 ? 'md:!py-1.5' : 'md:!py-2.5';
+  const many = rows.length > 7 ? 'md:!py-1.5' : 'md:!py-2.5';
   const hasCustomBg = school.marksheetTemplate === 'CUSTOM' && school.customTemplateUrl;
 
   return (
     <div className="flex flex-col items-center w-full max-w-4xl mx-auto relative print-flat">
       <div className="flex flex-wrap items-center gap-3 mb-4 md:mb-6 w-full no-print">
-        <h2 className="text-2xl font-medium w-full sm:w-auto sm:mr-auto">Marksheet</h2>
+        <h2 className="text-2xl font-medium w-full sm:w-auto sm:mr-auto">{percent ? 'Marksheet' : 'Grade sheet'}</h2>
         <button onClick={handleDownloadPDF} disabled={busy} className="btn">
           <Download size={18} strokeWidth={1.5} /> {busy ? 'Making PDF…' : 'Download PDF'}
         </button>
@@ -79,7 +74,7 @@ const ResultCard: React.FC<ResultCardProps> = ({ result, school }) => {
              </div>
         )}
 
-        <div className="sheet-in relative z-10 flex flex-col flex-grow" style={{ '--fit': Math.min(1, 1 / (1 + (subjectKeys.length - 8) * 0.03)) } as React.CSSProperties}>
+        <div className="sheet-in relative z-10 flex flex-col flex-grow" style={{ '--fit': Math.min(1, 1 / (1 + (rows.length - 8) * 0.03)) } as React.CSSProperties}>
             {!hasCustomBg && school.logoUrl && (
                 <div className="absolute inset-0 flex items-center justify-center opacity-[0.04] pointer-events-none">
                     <img src={school.logoUrl} alt="Watermark" className="w-2/3 grayscale object-contain" />
@@ -97,7 +92,7 @@ const ResultCard: React.FC<ResultCardProps> = ({ result, school }) => {
                     </div>
                 </div>
                 
-                <p className="text-base md:text-xl font-semibold text-gray-900">{result.examType} marksheet</p>
+                <p className="text-base md:text-xl font-semibold text-gray-900">{result.examType} {percent ? 'marksheet' : 'grade sheet'}</p>
             </div>
             <div className={`mb-4 md:mb-6 py-1 relative z-10 ${hasCustomBg ? 'bg-white/80 px-3' : ''}`}>
                 <div className="grid grid-cols-2 md:grid-cols-4 gap-y-2 md:gap-y-6 gap-x-2 md:gap-x-8 text-xs md:text-sm">
@@ -127,62 +122,31 @@ const ResultCard: React.FC<ResultCardProps> = ({ result, school }) => {
                         <tr className="bg-gray-100 text-gray-800 font-semibold text-xs md:text-sm">
                             <th className="px-1 py-2 md:px-4 md:py-3 border border-gray-300 w-8 md:w-16 text-center">SN</th>
                             <th className="px-2 py-2 md:px-4 md:py-3 border border-gray-300 text-left min-w-[100px]">Subjects</th>
-                            <th className="px-1 py-2 md:px-4 md:py-3 border border-gray-300 text-center w-8 md:w-24">
-                                <span className="md:hidden">FM</span><span className="hidden md:inline">Full marks</span>
-                            </th>
-                            <th className="px-1 py-2 md:px-4 md:py-3 border border-gray-300 text-center w-8 md:w-24">
-                                <span className="md:hidden">PM</span><span className="hidden md:inline">Pass marks</span>
-                            </th>
-                            <th className="px-1 py-2 md:px-4 md:py-3 border border-gray-300 text-center w-10 md:w-32">
-                                <span className="md:hidden">Obt</span><span className="hidden md:inline">Obtained</span>
-                            </th>
-                            <th className="px-1 py-2 md:px-4 md:py-3 border border-gray-300 text-center w-8 md:w-24">
-                                <span className="md:hidden">Grd</span><span className="hidden md:inline">Grade</span>
-                            </th>
+                            {(percent ? [['FM', 'Full marks'], ['PM', 'Pass marks'], ['Obt', 'Obtained'], ['Grd', 'Grade']] : [['Grd', 'Grade'], ['GP', 'Grade point']]).map(([short, name]) => (
+                                <th key={name} className={`px-1 py-2 md:px-4 md:py-3 border border-gray-300 text-center w-10 ${name === 'Obtained' || !percent ? 'md:w-32' : 'md:w-24'}`}>
+                                    <span className="md:hidden">{short}</span><span className="hidden md:inline">{name}</span>
+                                </th>))}
                         </tr>
                     </thead>
                     <tbody>
-                        {subjectKeys.map((subject, idx) => {
-                            const marks = result.marks[subject];
-                            const strMarks = String(marks).toUpperCase();
-                            const isAbs = strMarks === 'ABS' || strMarks === 'A';
-                            const isFailChar = strMarks === 'F';
-                            
-                            let numMarks = 0;
-                            if (typeof marks === 'number') numMarks = marks;
-                            else if (!isNaN(parseFloat(strMarks))) numMarks = parseFloat(strMarks);
-
-                            const isFail = isFailChar || isAbs || numMarks < result.passMarks;
-                            const share = (numMarks / result.fullMarks) * 100;
-
+                        {rows.map(({ subject, mark, grade, point, fail }, idx) => {
+                            const cell = `px-1 py-1.5 md:px-4 ${many} text-center border border-gray-300`, strong = `${cell} font-semibold ${fail ? 'text-red-600' : 'text-gray-800'}`;
                             return (
-                            <tr key={idx} className={idx % 2 === 0 ? 'bg-white/80' : 'bg-gray-50/80'}>
-                                <td className={`px-1 py-1.5 md:px-4 ${many} text-center border border-gray-300 text-gray-500`}>{idx + 1}</td>
+                            <tr key={subject} className={idx % 2 === 0 ? 'bg-white/80' : 'bg-gray-50/80'}>
+                                <td className={`${cell} text-gray-500`}>{idx + 1}</td>
                                 <td className={`px-2 py-1.5 md:px-4 ${many} font-medium text-gray-800 border border-gray-300`}>{subject}{optional.has(subject.toLowerCase()) && <span className="text-gray-500"> (Optional)</span>}</td>
-                                <td className={`px-1 py-1.5 md:px-4 ${many} text-center border border-gray-300 text-gray-500`}>{result.fullMarks}</td>
-                                <td className={`px-1 py-1.5 md:px-4 ${many} text-center border border-gray-300 text-gray-500`}>{result.passMarks}</td>
-                                <td className={`px-1 py-1.5 md:px-4 ${many} text-center border border-gray-300 font-semibold ${isFail ? 'text-red-600' : 'text-gray-800'}`}>
-                                    {isAbs ? 'ABS' : marks}
-                                </td>
-                                <td className={`px-1 py-1.5 md:px-4 ${many} text-center border border-gray-300 font-semibold ${isFail ? 'text-red-600' : 'text-gray-700'}`}>
-                                    {isAbs ? 'ABS' :
-                                     isFail ? 'F' :
-                                     share >= 90 ? 'A+' : 
-                                     share >= 80 ? 'A' :
-                                     share >= 70 ? 'B+' :
-                                     share >= 60 ? 'B' :
-                                     share >= 50 ? 'C+' :
-                                     share >= 40 ? 'C' : 'D'}
-                                </td>
+                                {percent && <><td className={`${cell} text-gray-500`}>{result.fullMarks}</td><td className={`${cell} text-gray-500`}>{result.passMarks}</td><td className={strong}>{mark}</td></>}
+                                <td className={strong}>{grade}</td>
+                                {!percent && <td className={strong}>{grade === 'NG' || grade === 'ABS' ? '-' : point.toFixed(1)}</td>}
                             </tr>
                         )})}
                     </tbody>
                     <tfoot className="bg-gray-100 font-semibold text-gray-900 border-t-2 border-gray-400">
                         <tr>
-                            <td colSpan={4} className="px-2 py-2 md:px-4 md:py-4 text-right border border-gray-300 text-xs md:text-base">Grand total</td>
-                            <td className="px-1 py-2 md:px-4 md:py-4 text-center border border-gray-300 text-sm md:text-lg">{result.totalMarks}</td>
+                            <td colSpan={percent ? 4 : 3} className="px-2 py-2 md:px-4 md:py-4 text-right border border-gray-300 text-xs md:text-base">{percent ? 'Grand total' : type === 'GPA' ? 'Grade point average (GPA)' : 'Semester average (SGPA)'}</td>
+                            {percent && <td className="px-1 py-2 md:px-4 md:py-4 text-center border border-gray-300 text-sm md:text-lg">{result.totalMarks}</td>}
                             <td className="px-1 py-2 md:px-4 md:py-4 text-center border border-gray-300 text-xs md:text-base">
-                                 {result.percentage.toFixed(2)}%
+                                 {percent ? `${result.percentage.toFixed(2)}%` : points}
                             </td>
                         </tr>
                     </tfoot>
@@ -190,8 +154,8 @@ const ResultCard: React.FC<ResultCardProps> = ({ result, school }) => {
             </div>
 
             {/* Footer Summary: one ruled row, the result first */}
-            <div className={`grid grid-cols-3 border-y-2 border-gray-800 mb-8 relative z-10 ${hasCustomBg ? 'bg-white/90' : ''}`}>
-                {[['Result', result.status], ['Position', `${result.rank} / ${result.classTotal}`], ['Percent', `${result.percentage.toFixed(2)}%`]].map(([name, value], i) => (
+            <div className={`grid ${type === 'CGPA' ? 'grid-cols-4' : 'grid-cols-3'} border-y-2 border-gray-800 mb-8 relative z-10 ${hasCustomBg ? 'bg-white/90' : ''}`}>
+                {[['Result', passed ? 'PASS' : 'FAIL'], ['Position', `${result.rank} / ${result.classTotal}`], ...(percent ? [['Percent', `${result.percentage.toFixed(2)}%`]] : type === 'GPA' ? [['GPA', points]] : [['SGPA', points], ['CGPA', cgpaOf(all, result).cgpa.toFixed(2)]])].map(([name, value], i) => (
                     <div key={name} className={`py-2 md:py-4 px-2 md:px-4 ${i ? 'border-l border-gray-300' : ''}`}>
                         <span className="block text-xs md:text-sm text-gray-500">{name}</span>
                         <span className={`block text-lg md:text-3xl font-semibold tabular-nums ${i ? 'text-gray-900' : value === 'PASS' ? 'text-green-700' : 'text-red-700'}`}>{value}</span>
@@ -224,7 +188,7 @@ const ResultCard: React.FC<ResultCardProps> = ({ result, school }) => {
             </div>
             
             <div className="mt-4 text-center text-xs text-gray-500 border-t pt-2">
-                ABS means absent. F means below the pass marks. Powered by ResultPublish.
+                ABS means absent. {type === 'GPA' ? 'NG means not graded.' : 'F means below the pass marks.'} Powered by ResultPublish.
             </div>
         </div>
       </div>
