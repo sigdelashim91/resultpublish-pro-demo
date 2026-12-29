@@ -10,3 +10,16 @@ const LOGOS = {
 };
 export type Brand = keyof typeof LOGOS;
 export const BrandIcon = ({ name, size = 20 }: { name: Brand; size?: number }) => <svg viewBox="0 0 24 24" width={size} height={size} fill="currentColor" aria-hidden="true" className="shrink-0"><path d={LOGOS[name]} /></svg>;
+
+// The lotus of Build Kaya, as on buildkaya.website: the k is white on a dark ground
+export const BuildKaya = () => (
+  <a href="https://buildkaya.website" target="_blank" rel="noopener" aria-label="Build Kaya" className="maker">
+    <svg viewBox="-92 -116 184 120" aria-hidden="true">
+      <g transform="rotate(-84)"><path fill="#ffc23d" d="M0 0C-24 -23.5 -24 -55.4 0 -84Q3.6 -42 0 0z" /><path fill="#f79a0c" d="M0 0C24 -23.5 24 -55.4 0 -84Q3.6 -42 0 0z" /></g>
+      <g transform="rotate(84)"><path fill="#f79a0c" d="M0 0C-24 -23.5 -24 -55.4 0 -84Q-3.6 -42 0 0z" /><path fill="#ffc23d" d="M0 0C24 -23.5 24 -55.4 0 -84Q-3.6 -42 0 0z" /></g>
+      <g transform="rotate(-56)"><path fill="#ff6fa3" d="M0 0C-25.2 -25.8 -25.2 -60.7 0 -92Q3.8 -46 0 0z" /><path fill="#ee2f78" d="M0 0C25.2 -25.8 25.2 -60.7 0 -92Q3.8 -46 0 0z" /></g>
+      <g transform="rotate(56)"><path fill="#ee2f78" d="M0 0C-25.2 -25.8 -25.2 -60.7 0 -92Q-3.8 -46 0 0z" /><path fill="#ff6fa3" d="M0 0C25.2 -25.8 25.2 -60.7 0 -92Q-3.8 -46 0 0z" /></g>
+      <g className="maker-k" transform="translate(-7 -12) scale(1.5)"><path d="M-19 -22V-44C-19 -54 -16 -61 -11.500 -68C-7 -61 -4 -54 -4 -44V-20C-4 -9 -0.500 1 4.670 8C-9 4 -19 -7 -19 -22z" /><path transform="translate(-1.500 -27) rotate(40)" d="M0 0C-11.3 -12.6 -11.3 -29.7 0 -45C11.3 -29.7 11.3 -12.6 0 0z" /><path transform="translate(-1.500 -27.5) rotate(139)" d="M0 0C-11.3 -10.4 -11.3 -24.4 0 -37C11.3 -24.4 11.3 -10.4 0 0z" /></g>
+    </svg>
+  </a>
+);

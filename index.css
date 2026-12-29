@@ -392,6 +392,26 @@ html { scroll-behavior: smooth; scroll-padding-top: 68px; }
 .btn, .pick span, input.field, .admin :is(button, a)[class*="h-"]:not([aria-label]), .admin input:not([type=checkbox], [type=radio], [type=color], [type=file]) { padding-top: var(--drop, 0); }
 :is(.btn, .admin :is(button, a)[class*="h-"]:not([aria-label])) > svg { margin-top: calc(var(--drop, 0px) * -1); }
 
+.maker { display: inline-block; vertical-align: middle; margin-left: 6px; padding: 4px; } .maker svg { display: block; height: 40px; width: auto; overflow: visible; } .maker-k { fill: #fff; } [data-look=ink] .maker-k { fill: #2a0f33; }
+.home .title.title-404 { font-size: clamp(42px, min(6.4vw, 14svh), 88px); line-height: 1.2; }
+.home .lead a { font-weight: 600; }
+
+.field-note { margin-top: 6px; font-size: 14px; line-height: 20px; color: var(--muted); }
+/* The row under a marksheet: side by side on paper, two in a row on a phone */
+.summary { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); } .summary > :nth-child(even) { border-left: 1px solid #d1d5db; } .summary > :nth-child(n + 3) { border-top: 1px solid #d1d5db; }
+@media (min-width: 768px) { .summary { grid-template-columns: repeat(var(--n), auto); } .summary > * { border-top: 0 !important; } .summary > * + * { border-left: 1px solid #d1d5db; } }
+
+/* Privacy policy and terms: the short answers on a sheet in the drawing, every question below */
+[data-look] .stage.plain { min-height: 0; } [data-look] .stage.plain .split { align-items: center; } .plain .title { font-size: clamp(42px, 6vw, 84px); line-height: 1.2; max-width: none; } .plain .lead { font-size: 22px; line-height: 32px; margin-bottom: 0; }
+[data-look=hills] .stage.plain .split { padding-bottom: 112px; } :is([data-look=ink], [data-look=blue]) .stage.plain .split { padding-bottom: 40px; }
+.facts { border: solid var(--text); border-width: 1.5px 0; font-size: 16px; line-height: 24px; } .facts > div { display: grid; grid-template-columns: 8rem minmax(0, 1fr); gap: 12px; padding: 8px 0; } .facts > div + div { border-top: 1px solid var(--line); } .facts dt { color: var(--muted); } .facts dd { font-weight: 600; }
+.facts-date { padding-top: 16px; min-height: 76px; max-width: 9rem; font-size: 14px; line-height: 20px; color: var(--muted); } .plain .example .stamp { width: 124px; right: 14px; bottom: 14px; }
+.policy { max-width: 1120px; margin: 0 auto; padding: 56px clamp(20px, 5vw, 72px); background: #fff; color: #1f2937; display: grid; grid-template-columns: 15rem minmax(0, 40rem); justify-content: space-between; gap: 48px; }
+.policy nav ul { position: sticky; top: 104px; border-left: 2px solid var(--line); } .policy nav button { display: block; width: 100%; padding: 8px 0 8px 16px; text-align: left; font-size: 16px; line-height: 24px; color: #4b5563; text-underline-offset: 4px; } .policy nav button:hover { color: #111827; text-decoration: underline; }
+.policy section + section { margin-top: 48px; } .paper .policy h2 { scroll-margin-top: 104px; font-size: 18px; line-height: 28px; font-weight: 500; color: #4b5563; outline: 0; }
+.policy-answer { font-family: var(--display); font-weight: 600; font-size: clamp(24px, 2.6vw, 32px); line-height: 1.3; color: #111827; margin: 4px 0 12px; text-wrap: balance; } .policy section > p:last-child { font-size: 18px; line-height: 30px; } .policy section a { text-decoration: underline; text-underline-offset: 3px; font-weight: 500; }
+@media (max-width: 900px) { .policy { grid-template-columns: minmax(0, 1fr); padding-block: 36px; } .policy nav { display: none; } .policy section + section { margin-top: 36px; } .foot-pages { display: grid !important; grid-template-columns: repeat(2, auto); justify-content: start; gap: 0 40px !important; } [data-look=hills] .stage.plain .split { padding-bottom: 170px; } .plain .example { max-width: 440px; } }
+
 @media print {
   @page { size: A4 portrait; margin: 0; }
   html, body, #root { background: #fff !important; }

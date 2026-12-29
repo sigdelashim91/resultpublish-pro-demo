@@ -1,12 +1,13 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { AlertTriangle, ArrowLeft, BarChart3, Eye, EyeOff, FileSpreadsheet, GraduationCap, Home as HomeIcon, Lightbulb, Link2, LogOut, Palette } from '../icons';
+import { AlertTriangle, ArrowLeft, BarChart3, Eye, EyeOff, FileSpreadsheet, GraduationCap, Home as HomeIcon, Lightbulb, Link2, LogOut, Megaphone, Palette } from '../icons';
 import { AdminData } from '../../types';
 import { ApiError, moveOldData, session, storageService } from '../../services/storage';
 import Setup from './Setup';
 import Dashboard from './Dashboard';
 import ManageSchools from './ManageSchools';
 import Links from './Links';
+import Advertise from './Advertise';
 import WebsiteLook from './WebsiteLook';
 import ExcelUpload from './ExcelUpload';
 
@@ -44,7 +45,7 @@ const Entry = ({ onDone }: { onDone: () => void }) => {
   return needed ? <Setup onDone={onDone} onTaken={() => setNeeded(false)} /> : <Login onDone={onDone} />;
 };
 
-const VIEWS = [['DASH', 'Dashboard', BarChart3], ['SCHOOLS', 'Manage Schools', GraduationCap], ['UPLOAD', 'Upload Excel', FileSpreadsheet], ['LOOK', 'Website look', Palette], ['LINKS', 'Contact links', Link2], ['IDEAS', 'Suggestions', Lightbulb]] as const;
+const VIEWS = [['DASH', 'Dashboard', BarChart3], ['SCHOOLS', 'Manage Schools', GraduationCap], ['UPLOAD', 'Upload Excel', FileSpreadsheet], ['LOOK', 'Website look', Palette], ['LINKS', 'Contact links', Link2], ['IDEAS', 'Suggestions', Lightbulb], ['ADS', 'Advertise', Megaphone]] as const;
 
 const AdminPanel = () => {
   const [open, setOpen] = useState(!!session.get()), [view, setView] = useState<string>('DASH'), [data, setData] = useState<AdminData>(), [error, setError] = useState(''), [moved, setMoved] = useState(0);
@@ -78,7 +79,7 @@ const AdminPanel = () => {
         <h1 className="text-3xl font-medium mb-6">{title}</h1>
         {error && <p role="alert" className="mb-4 p-3 rounded bg-red-50 border border-red-500/40 text-red-800 text-sm">{error}</p>}
         {moved > 0 && <p role="status" className="mb-4 p-3 rounded bg-emerald-50 border border-emerald-500/40 text-emerald-800 text-sm">{moved} {moved === 1 ? 'school' : 'schools'} saved earlier in this browser can now be seen on every phone.</p>}
-        {!data ? !error && <p className="text-gray-600">Loading…</p> : view === 'DASH' ? <Dashboard data={data} go={setView} /> : view === 'SCHOOLS' ? null : view === 'UPLOAD' ? <ExcelUpload data={data} reload={load} /> : view === 'LOOK' ? <WebsiteLook /> : view === 'LINKS' ? <Links /> : (
+        {!data ? !error && <p className="text-gray-600">Loading…</p> : view === 'DASH' ? <Dashboard data={data} go={setView} /> : view === 'SCHOOLS' ? null : view === 'UPLOAD' ? <ExcelUpload data={data} reload={load} /> : view === 'LOOK' ? <WebsiteLook /> : view === 'LINKS' ? <Links /> : view === 'ADS' ? <Advertise /> : (
           data.suggestions.length ? <ul className="space-y-3">{data.suggestions.map((s) => <li key={s.id} className="bg-white border border-gray-300 p-4 rounded"><p className="break-words">{s.message}</p><p className="text-gray-500 text-xs mt-1.5">{new Date(s.timestamp).toLocaleString()}</p></li>)}</ul> : <p className="text-gray-600 border-y border-gray-300 py-10">No suggestions yet. They come from the suggestion box on the first page.</p>
         )}
         {data && <div hidden={view !== 'SCHOOLS'}><ManageSchools data={data} reload={load} /></div>}{/* stays loaded, so a half-filled form is kept; last, so its labels never answer for another page */}

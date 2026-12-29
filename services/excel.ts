@@ -1,7 +1,7 @@
 import { CLASSES, clean, detectColumns, detectDobOrder, findHeaderRow, normalizeClass, normalizeDob, normalizeSection, parseMark, rollKey } from '../shared/normalize.js';
 import type { UploadRow } from './storage';
 
-export interface ParsedExcel { rows: UploadRow[]; subjects: string[]; noDob: number; skipped: number; highest: number; repeated: string[]; clashes: string[]; unreadable: string[]; noMarks: number; asAbsent: number; notMarks: string[]; outOf: number[]; }
+export interface ParsedExcel { rows: UploadRow[]; subjects: string[]; noDob: number; oddRolls: number; skipped: number; highest: number; repeated: string[]; clashes: string[]; unreadable: string[]; noMarks: number; asAbsent: number; notMarks: string[]; outOf: number[]; }
 interface Place { name: string; section: string; }
 
 // Words that name an exam or a file, never a section
@@ -24,7 +24,7 @@ export async function readExcel(file: File): Promise<ParsedExcel> {
   const XLSX = await import('xlsx');
   const book = /\.csv$/i.test(file.name) ? XLSX.read(await file.text(), { type: 'string', raw: true }) : XLSX.read(await file.arrayBuffer());
   const from1904 = book.Workbook?.WBProps?.date1904 ? 1462 : 0; // files from old Macs count days from 1904, not 1900
-  const out: ParsedExcel = { rows: [], subjects: [], noDob: 0, skipped: 0, highest: 0, repeated: [], clashes: [], unreadable: [], noMarks: 0, asAbsent: 0, notMarks: [], outOf: [] };
+  const out: ParsedExcel = { rows: [], subjects: [], noDob: 0, oddRolls: 0, skipped: 0, highest: 0, repeated: [], clashes: [], unreadable: [], noMarks: 0, asAbsent: 0, notMarks: [], outOf: [] };
   const repeated = new Set<string>(), sheetOf: string[] = [];
   const subjects = new Set<string>(), notMarks = new Set<string>(), outOf = new Set<number>();
   let problem = 'No heading row found. The first rows need headings such as Roll, Name, Class and DOB.';
@@ -79,6 +79,7 @@ export async function readExcel(file: File): Promise<ParsedExcel> {
       if (!Object.keys(marks).length) { out.noMarks++; continue; }
       const day = r[dob], born = normalizeDob(typeof day === 'number' && day < 80000 ? day + from1904 : day, order);
       if (!born) out.noDob++;
+      if (/\D/.test(rollKey(r[roll]))) out.oddRolls++;
       out.rows.push({ name: clean(r[name]), roll: clean(r[roll]), class: c, section: own, dob: born, marks }); sheetOf.push(sheetName);
     }
   }

@@ -1,3 +1,5 @@
+import { MAX_MARKS } from './normalize.js';
+
 // The three ways a school can show its results. A school that has not chosen keeps the percentage marksheet.
 export const RESULT_TYPES = [
   { id: 'PERCENT', name: 'Percentage', text: 'Traditional marksheet with marks, total and percent', example: '78.50%' },
@@ -12,12 +14,31 @@ const SCALES = { PERCENT: NEB, GPA: NEB, CGPA: [[90, 'A', 4], [80, 'A-', 3.7], [
 // Below this percent the scale has no passing grade, whatever pass marks the school writes.
 export const LEAST_PASS = { PERCENT: 0, GPA: 35, CGPA: 50 };
 
+// ---- Exams and their marks ----
+// No rule in Nepal fixes the full marks of a term paper, so these are only a start that each school can change.
+export const EXAMS = ['First Term', 'Mid Term', 'Second Term', 'Third Term', 'Half Yearly', 'Final Examination', 'Annual Examination', 'Monthly Test', 'Class Test', 'Unit Test'];
+export const firstExams = (type) => (type === 'CGPA' ? SEMESTERS.slice(0, 2) : ['First Term', 'Mid Term', 'Second Term', 'Final Examination']);
+export const passFor = (full, type = 'PERCENT') => Math.ceil((full * (LEAST_PASS[type] || 35)) / 100);
+const same = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
+// What the school wrote for this exam, else what its saved results used, else the usual marks
+export function marksFor(school, exam, saved) {
+  const own = Object.entries(school?.examMarks || {}).find(([name]) => same(name, exam))?.[1] || (saved?.full && { full: saved.full, pass: saved.pass });
+  const full = own ? own.full : /term|half yearly|test/i.test(exam) && !/final|annual/i.test(exam) ? 50 : MAX_MARKS;
+  return { full, pass: own ? own.pass : passFor(full, school?.resultType) };
+}
+// Keeps only real marks, for exams the school has
+export const tidyExamMarks = (marks, exams) => Object.fromEntries(Object.entries(marks || {}).map(([name, m]) => [exams.find((e) => same(e, name)), { full: Number(m?.full), pass: Number(m?.pass) }])
+  .filter(([name, m]) => name && m.full > 0 && m.full <= MAX_MARKS && m.pass >= 0 && m.pass <= m.full));
+
 export function gradeOf(mark, full, pass, type = 'PERCENT') {
   const share = typeof mark === 'number' ? (mark / full) * 100 : 0;
   if (typeof mark !== 'number' || mark < pass || share < LEAST_PASS[type]) return { grade: mark === 'ABS' ? 'ABS' : type === 'GPA' ? 'NG' : 'F', point: 0, fail: true };
   const [, grade, point] = SCALES[type].find(([from]) => share >= from);
   return { grade, point, fail: false };
 }
+
+// "A+ 90, A 80, ..." for the foot of a marksheet
+export const gradeKey = (type = 'PERCENT') => SCALES[type].map(([from, grade]) => `${grade} ${from || LEAST_PASS[type] || 35}`).join(', ');
 
 // shortcut: every subject counts the same, until schools can write credit hours for each subject
 export function gradeSheet(result, type = 'PERCENT') {

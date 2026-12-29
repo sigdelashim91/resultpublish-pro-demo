@@ -11,6 +11,7 @@ import { Logo } from './Logo';
 import { flushSync } from 'react-dom';
 import { useMove, withTransition } from './nav';
 import { cgpaOf, gradeSheet } from '../../shared/grading.js';
+import { typeDob, typeRoll } from '../../shared/normalize.js';
 import Stage from './Stage';
 
 // Long names get a smaller size, so they never fill the screen
@@ -32,7 +33,7 @@ const Answer = ({ r, all, type = 'PERCENT', garland, exams }: { r: StudentResult
       <div className="card score"><div>
         {garland && passed && <Garland />}
         <p className="percent"><span>{percent ? r.percentage.toFixed(2) : gpa === null ? 'NG' : gpa.toFixed(2)}</span><span>{percent ? '%' : type === 'GPA' ? ' GPA' : ' SGPA'}</span></p>
-        <div className="relative"><dl>{percent && <div><dt>Total</dt><dd>{r.totalMarks} of {rows.length * r.fullMarks}</dd></div>}{type === 'CGPA' && <div><dt>CGPA</dt><dd>{cgpa.toFixed(2)}, {semesters} {semesters === 1 ? 'semester' : 'semesters'}</dd></div>}<div><dt>Position in class</dt><dd>{r.rank} of {r.classTotal}</dd></div>
+        <div className="relative"><dl>{percent && <div><dt>Total</dt><dd>{r.totalMarks} of {rows.length * r.fullMarks}</dd></div>}{type === 'CGPA' && <div><dt>CGPA</dt><dd>{cgpa.toFixed(2)}, {semesters} {semesters === 1 ? 'semester' : 'semesters'}</dd></div>}{r.sectionTotal && <div><dt>Position in section</dt><dd>{r.sectionRank} of {r.sectionTotal}</dd></div>}<div><dt>Position in {r.sectionTotal ? 'whole class' : 'class'}</dt><dd>{r.rank} of {r.classTotal}</dd></div>
           <div><dt>Result</dt><dd className={passed ? 'text-green-700' : 'text-red-700'}>{passed ? 'Passed' : 'Not passed'}</dd></div></dl>{passed && <Stamp />}</div>
         <ul className="mt-4 pt-3 border-t border-black/15 space-y-1.5 text-sm">
           {rows.map(({ subject, mark, grade, point, fail }) => (
@@ -58,7 +59,7 @@ const fromHistory = () => (last && history.state?.result === last.id ? last.foun
 const CheckResult = () => {
   const { look } = useLook(), { schoolId } = useParams(), navigate = useNavigate(), move = useMove();
   const [school, setSchool] = useState<School | undefined>(() => storageService.knownSchool(schoolId!)), cameBack = useNavigationType() === 'POP', [f, setF] = useState<Form>(() => (cameBack && last?.schoolId === schoolId ? last!.f : { class: '', section: '', roll: '', dob: '' }));
-  const [error, setError] = useState(''), [busy, setBusy] = useState(false), [found, setFound] = useState<Found | null>(fromHistory), [exam, setExam] = useState(0);
+  const [error, setError] = useState(''), [ask, setAsk] = useState(false), [busy, setBusy] = useState(false), [found, setFound] = useState<Found | null>(fromHistory), [exam, setExam] = useState(0);
   useEffect(() => { storageService.getSchool(schoolId!).then((s) => (s.id === schoolId ? setSchool(s) : navigate(`/school/${s.id}`, { replace: true })), (e) => { if (e.status === 404) navigate('/', { replace: true, state: { gone: true } }); else setError(e.message); }); }, [schoolId, navigate]);
 
   useEffect(() => { const back = () => setFound(fromHistory()); window.addEventListener('popstate', back); return () => window.removeEventListener('popstate', back); }, []); // Back from a result returns to the filled-in form, Forward to the result
@@ -67,7 +68,7 @@ const CheckResult = () => {
     e.preventDefault(); setError('');
     if (!f.class) return setError('Please choose the class.');
     setBusy(true);
-    try { const answer = await storageService.findResult({ schoolId: schoolId!, ...f }); last = { id: Date.now(), schoolId: schoolId!, f, found: answer }; history.pushState({ ...history.state, result: last.id }, ''); withTransition(() => { flushSync(() => { setFound(answer); setExam(0); }); window.scrollTo({ top: 0, behavior: 'instant' }); }); } catch (err: any) { setError(err.message); }
+    try { const answer = await storageService.findResult({ schoolId: schoolId!, ...f }); last = { id: Date.now(), schoolId: schoolId!, f, found: answer }; history.pushState({ ...history.state, result: last.id }, ''); withTransition(() => { flushSync(() => { setFound(answer); setExam(0); }); window.scrollTo({ top: 0, behavior: 'instant' }); }); } catch (err: any) { setError(err.message); if (err.status === 409) { setAsk(true); document.getElementById('section')?.focus(); } }
     setBusy(false);
   };
 
@@ -105,11 +106,11 @@ const CheckResult = () => {
           <form onSubmit={submit} className="card space-y-5">
             <fieldset>
               <legend className="field-label">Class</legend>
-              <div className="picks thin-scroll">{school.classes.map((c) => <label key={c} className="pick"><input type="radio" name="class" value={c} checked={f.class === c} onChange={() => setF({ ...f, class: c, section: '' })} /><span>{c}</span></label>)}</div>
+              <div className="picks thin-scroll">{school.classes.map((c) => <label key={c} className="pick"><input type="radio" name="class" value={c} checked={f.class === c} onChange={() => { setAsk(false); setF({ ...f, class: c, section: '' }); }} /><span>{c}</span></label>)}</div>
             </fieldset>
-            {sections.length > 0 && <div><label className="field-label" htmlFor="section">Section (optional)</label><select id="section" className="field" value={f.section} onChange={(e) => setF({ ...f, section: e.target.value })}><option value="">Choose section</option>{sections.map((s) => <option key={s}>{s}</option>)}</select></div>}
-            <div><label className="field-label" htmlFor="roll">Roll number</label><input id="roll" type="text" maxLength={30} required placeholder="101" autoComplete="off" className="field tabular-nums" value={f.roll} onChange={(e) => setF({ ...f, roll: e.target.value })} /></div>
-            <div><label className="field-label" htmlFor="dob">Date of birth, BS or AD</label><input id="dob" type="text" inputMode="tel" required placeholder="2067-04-12" autoComplete="off" className="field tabular-nums" value={f.dob} onChange={(e) => setF({ ...f, dob: e.target.value })} /></div>
+            {sections.length > 0 && <div><label className="field-label" htmlFor="section">Section</label><select id="section" className="field" required={ask} aria-describedby="section-note" value={f.section} onChange={(e) => setF({ ...f, section: e.target.value })}><option value="">{ask ? 'Choose section' : 'Find it for me'}</option>{sections.map((s) => <option key={s}>{s}</option>)}</select><p id="section-note" className="field-note">{ask ? 'Two students match, so the section is needed' : 'Not sure? Leave it, the roll number and birth date find it'}</p></div>}
+            <div><label className="field-label" htmlFor="roll">Roll number</label><input id="roll" type="text" inputMode="numeric" required placeholder="Only numbers" autoComplete="off" className="field tabular-nums" value={f.roll} onChange={(e) => setF({ ...f, roll: typeRoll(e.target.value) })} /></div>
+            <div><label className="field-label" htmlFor="dob">Date of birth in BS</label><input id="dob" type="text" inputMode="numeric" required placeholder="2067/04/12" aria-describedby="dob-note" autoComplete="off" className="field tabular-nums" value={f.dob} onChange={(e) => setF({ ...f, dob: typeDob(e.target.value, f.dob) })} /><p id="dob-note" className="field-note">Year, month, day. The slashes come by themselves</p></div>
             {error && <p role="alert" className="problem"><AlertTriangle size={18} strokeWidth={1.5} className="shrink-0 mt-0.5" />{error}</p>}
             <button disabled={busy} className="btn btn-big w-full">{busy ? 'Checking…' : 'See result'}</button>
           </form>

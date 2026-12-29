@@ -36,6 +36,7 @@ export interface School {
   sections: Record<string, string[]>;
   optionalSubjects: Record<string, string[]>;
   examTypes: string[];
+  examMarks?: Record<string, { full: number; pass: number }>; // full and pass marks of each exam
   // Only in the admin panel
   students?: number;
   lastUpload?: number;
@@ -58,11 +59,13 @@ export interface StudentResult {
   percentage: number;
   rank: number;
   classTotal: number;
+  sectionRank?: number; // only when the student has a section
+  sectionTotal?: number;
   status: 'PASS' | 'FAIL';
   uploadedAt: number;
 }
 
-export interface ExamSummary { schoolId: string; exam: string; students: number; passed: number; at: number; }
+export interface ExamSummary { schoolId: string; exam: string; students: number; passed: number; at: number; full?: number; pass?: number; }
 export interface AuditLog { id: number; action: string; details: string; timestamp: number; type: 'success' | 'warning'; }
 export interface Suggestion { id: number; message: string; timestamp: number; }
 export interface AdminData { schools: School[]; exams: ExamSummary[]; logs: AuditLog[]; suggestions: Suggestion[]; }

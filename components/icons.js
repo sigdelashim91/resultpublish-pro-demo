@@ -23,3 +23,4 @@ export { default as Send } from 'lucide-react/dist/esm/icons/send.js';
 export { default as Trash2 } from 'lucide-react/dist/esm/icons/trash-2.js';
 export { default as UploadCloud } from 'lucide-react/dist/esm/icons/cloud-upload.js';
 export { default as X } from 'lucide-react/dist/esm/icons/x.js';
+export { default as Megaphone } from 'lucide-react/dist/esm/icons/megaphone.js';

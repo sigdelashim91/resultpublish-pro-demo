@@ -2,15 +2,15 @@ import DirectoryPicker from './DirectoryPicker';
 import React, { useState } from 'react';
 import { AlertTriangle, ArrowLeft, Check, Edit, Plus, Trash2, UploadCloud, X } from '../icons';
 import { AdminData, ExamSummary, School } from '../../types';
-import { RESULT_TYPES } from '../../shared/grading.js';
+import { EXAMS, firstExams, marksFor, passFor, RESULT_TYPES, SEMESTERS } from '../../shared/grading.js';
 import { preparePicture } from '../../services/image';
 import { storageService } from '../../services/storage';
-import { CLASSES, parseSections } from '../../shared/normalize.js';
+import { CLASSES, MAX_MARKS, parseSections } from '../../shared/normalize.js';
 import { Logo } from '../Public/Logo';
-import { ExcelPicker, Picked, problemWith, sendResults } from './ExcelUpload';
+import { ExcelPicker, Picked, problemWith, sendResults, upTo } from './ExcelUpload';
 import { Confirm, input, label, ListInput } from './ui';
 
-const blank = (): School => ({ id: crypto.randomUUID?.() ?? `s${Date.now()}${Math.random().toString(36).slice(2)}`, name: '', district: '', address: '', phone: '', email: '', tagline: '', themeColor: '#2563eb', marksheetTemplate: 'CLASSIC', resultType: 'PERCENT', classes: [], sections: {}, optionalSubjects: {}, examTypes: ['First Term', 'Second Term', 'Final Examination'] });
+const blank = (): School => ({ id: crypto.randomUUID?.() ?? `s${Date.now()}${Math.random().toString(36).slice(2)}`, name: '', district: '', address: '', phone: '', email: '', tagline: '', themeColor: '#2563eb', marksheetTemplate: 'CLASSIC', resultType: 'PERCENT', classes: [], sections: {}, optionalSubjects: {}, examTypes: firstExams('PERCENT') });
 const words = (t: string) => [...new Set(t.split(',').map((x) => x.trim()).filter(Boolean))];
 const panel = 'border-t border-gray-300 pt-6 pb-4';
 
@@ -32,10 +32,40 @@ const Picture = ({ field, name, hint, value, onChange, wide }: { field: string; 
   );
 };
 
+// Every exam of the school with its marks, so an upload only has to name the exam.
+const Exams = ({ school, saved, set }: { school: School; saved: ExamSummary[]; set: (part: Partial<School>) => void }) => {
+  const [name, setName] = useState(''), has = (n: string) => saved.find((e) => e.schoolId === school.id && e.exam === n);
+  const mark = (n: string, part: { full?: string; pass?: string }) => {
+    const old = marksFor(school, n, has(n)), full = part.full === undefined ? old.full : Number(upTo(part.full, MAX_MARKS));
+    set({ examMarks: { ...school.examMarks, [n]: { full, pass: part.pass === undefined ? passFor(full, school.resultType) : Number(upTo(part.pass, full)) } } });
+  };
+  const add = () => { const n = name.replace(/\s+/g, ' ').trim(); if (n && !school.examTypes.some((x) => x.toLowerCase() === n.toLowerCase())) set({ examTypes: [...school.examTypes, n] }); setName(''); };
+  return (
+    <div className="mt-7">
+      <h3 className="font-semibold">Exams and full marks</h3>
+      <p className="text-sm text-gray-600 mt-1 mb-3">Choosing the exam before an upload fills in these marks. Results already saved keep the marks they were uploaded with.</p>
+      <div className="grid max-w-lg grid-cols-[minmax(0,1fr)_4.25rem_4.25rem_2.5rem] sm:grid-cols-[minmax(0,1fr)_6rem_6rem_2.75rem] gap-2 text-sm text-gray-600 mb-2"><span>Exam</span><span>Full marks</span><span>Pass marks</span></div>
+      <ul className="space-y-2">{school.examTypes.map((n) => { const m = marksFor(school, n, has(n)); return (
+        <li key={n} className="grid max-w-lg grid-cols-[minmax(0,1fr)_4.25rem_4.25rem_2.5rem] sm:grid-cols-[minmax(0,1fr)_6rem_6rem_2.75rem] gap-2 items-center"><span className="font-medium break-words">{n}</span>
+          <input inputMode="decimal" autoComplete="off" required aria-label={`Full marks of ${n}`} className={input} value={m.full || ''} onChange={(e) => mark(n, { full: e.target.value })} />
+          <input inputMode="decimal" autoComplete="off" aria-label={`Pass marks of ${n}`} className={input} value={m.pass} onChange={(e) => mark(n, { pass: e.target.value })} />
+          {has(n) ? <span /> : <button type="button" aria-label={`Remove ${n}`} onClick={() => set({ examTypes: school.examTypes.filter((x) => x !== n) })} className="p-3 rounded text-gray-600 hover:bg-gray-200"><X strokeWidth={1.5} size={18} /></button>}</li>); })}</ul>
+      <div className="flex gap-2 mt-3 max-w-lg"><input aria-label="New exam" list="more-exams" placeholder="Add an exam, e.g. Unit Test" className={input} maxLength={60} value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); add(); } }} />
+        <datalist id="more-exams">{[...(school.resultType === 'CGPA' ? SEMESTERS : []), ...EXAMS].filter((n) => !school.examTypes.includes(n)).map((n) => <option key={n} value={n} />)}</datalist>
+        <button type="button" onClick={add} className="h-11 px-4 shrink-0 rounded border border-gray-500 font-medium hover:bg-gray-100">Add</button></div>
+    </div>
+  );
+};
+
 const SchoolForm = ({ start, saved, exams, isNew, onDone }: { saved: School[]; exams: ExamSummary[]; start: School; isNew: boolean; onDone: (saved?: string) => void }) => {
   const [s, setS] = useState(start), [excel, setExcel] = useState<Picked | null>(null), [error, setError] = useState(''), [busy, setBusy] = useState('');
   const set = (part: Partial<School>) => setS((x) => ({ ...x, ...part }));
   const text = (k: 'name' | 'district' | 'address' | 'phone' | 'email' | 'tagline', name: string, placeholder: string, rest = {}) => <div><label className={label} htmlFor={k}>{name}</label><input id={k} className={input} placeholder={placeholder} value={s[k] || ''} onChange={(e) => set({ [k]: e.target.value })} {...rest} /></div>;
+  // Another way to show results has another lowest pass mark, and a college has semesters
+  const show = (resultType: School['resultType']) => {
+    const untouched = s.examTypes.join() === firstExams(s.resultType).join() && !exams.some((e) => e.schoolId === s.id), examTypes = untouched ? firstExams(resultType) : s.examTypes;
+    set({ resultType, examTypes, examMarks: Object.fromEntries(Object.entries(s.examMarks || {}).map(([n, m]) => [n, { full: m.full, pass: passFor(m.full, resultType) }])) });
+  };
   const allOn = CLASSES.every((c) => s.classes.includes(c)), order = [...CLASSES, ...s.classes.filter((c) => !CLASSES.includes(c))];
   const toggle = (c: string) => set({ classes: order.filter((x) => (x === c ? !s.classes.includes(c) : s.classes.includes(x))) });
   const save = async (e: React.FormEvent) => {
@@ -65,10 +95,11 @@ const SchoolForm = ({ start, saved, exams, isNew, onDone }: { saved: School[]; e
           <legend className="text-lg font-semibold mb-4">How results are shown</legend>
           <div className="grid sm:grid-cols-3 gap-3">{RESULT_TYPES.map((t) => { const on = (s.resultType || 'PERCENT') === t.id; return (
             <label key={t.id} className={`flex flex-col p-4 border rounded cursor-pointer focus-within:ring-2 focus-within:ring-gray-900 ${on ? 'border-gray-900 bg-gray-100' : 'border-gray-500 hover:bg-gray-50'}`}>
-              <span className="flex items-center gap-2.5 font-semibold"><input type="radio" name="resultType" className="w-4 h-4 accent-gray-900" checked={on} onChange={() => set({ resultType: t.id as School['resultType'] })} /> {t.name}</span>
+              <span className="flex items-center gap-2.5 font-semibold"><input type="radio" name="resultType" className="w-4 h-4 accent-gray-900" checked={on} onChange={() => show(t.id as School['resultType'])} /> {t.name}</span>
               <span className="text-2xl font-medium tabular-nums mt-3">{t.example}</span><span className="text-sm text-gray-600 mt-1">{t.text}</span>
             </label>); })}</div>
         </fieldset>
+        <Exams school={s} saved={exams} set={set} />
       </section>
       <section className={panel}>
         <h2 className="text-lg font-semibold mb-4">Pictures</h2>

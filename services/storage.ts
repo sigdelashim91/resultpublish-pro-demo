@@ -4,6 +4,7 @@ import { normalizeSchool, schoolMatches } from '../shared/schoolSearch.js';
 import { MAX_MARKS, normalizeClass, normalizeDob, normalizeSection, oneStudent, rollKey, sortClasses } from '../shared/normalize.js';
 import { sameDay } from '../shared/bsDate.js';
 import { tidySocial } from '../shared/social.js';
+import { tidyExamMarks } from '../shared/grading.js';
 
 const TOKEN = 'rp_demo_token';
 const STORE_KEY = 'rp_demo_state_v1';
@@ -379,7 +380,7 @@ export const storageService = {
     const section = normalizeSection(q.section);
     const dob = normalizeDob(q.dob);
     if (!cls || !key) throw new ApiError('Please choose the class and write the roll number.', 400);
-    if (!dob) throw new ApiError('Please write the date of birth as year-month-day, for example 2067-04-12.', 400);
+    if (!dob) throw new ApiError('Please write the date of birth as year-month-day, for example 2067/04/12.', 400);
     const school = state.schools.find((s) => s.id === q.schoolId);
     if (!school) throw new ApiError('School not found.', 404);
     const days = sameDay(dob);
@@ -408,7 +409,8 @@ export const storageService = {
       school,
       results: rows.map((r) => {
         const sameExam = state.results.filter((x) => x.schoolId === school.id && x.exam === r.exam && x.class === r.class);
-        const better = sameExam.filter((x) => x.passed > r.passed || (x.passed === r.passed && x.percentage > r.percentage)).length;
+        const place = (list: StoredResult[]) => 1 + list.filter((x) => x.passed > r.passed || (x.passed === r.passed && x.percentage > r.percentage)).length;
+        const sameSection = r.section ? sameExam.filter((x) => x.section === r.section) : [];
         return {
           id: r.exam,
           schoolId: school.id,
@@ -425,8 +427,9 @@ export const storageService = {
           percentage: r.percentage,
           status: r.passed ? 'PASS' : 'FAIL',
           uploadedAt: r.uploaded,
-          rank: 1 + better,
+          rank: place(sameExam),
           classTotal: sameExam.length,
+          ...(r.section && { sectionRank: place(sameSection), sectionTotal: sameSection.length }),
         };
       }),
     };
@@ -466,10 +469,10 @@ export const storageService = {
         lastUpload: mine.reduce((m, r) => Math.max(m, r.uploaded), 0),
       };
     });
-    const examMap = new Map<string, { schoolId: string; exam: string; students: number; passed: number; at: number }>();
+    const examMap = new Map<string, { schoolId: string; exam: string; students: number; passed: number; at: number; full: number; pass: number }>();
     for (const r of state.results) {
       const key = `${r.schoolId}::${r.exam}`;
-      const cur = examMap.get(key) || { schoolId: r.schoolId, exam: r.exam, students: 0, passed: 0, at: 0 };
+      const cur = examMap.get(key) || { schoolId: r.schoolId, exam: r.exam, students: 0, passed: 0, at: 0, full: r.full, pass: r.pass };
       cur.students++;
       cur.passed += r.passed;
       cur.at = Math.max(cur.at, r.uploaded);
@@ -495,11 +498,13 @@ export const storageService = {
       // a form opened before an upload does not know the new classes and exams
       const mine = state.results.filter((r) => r.schoolId === s.id), sections = { ...s.sections };
       for (const r of mine) if (r.section && !sections[r.class]?.includes(r.section)) sections[r.class] = [...(sections[r.class] || []), r.section].sort();
+      const examTypes = [...new Set([...(s.examTypes || []).map((e) => clean(e, 60)).filter(Boolean), ...mine.map((r) => r.exam)])];
       const saved: School = {
         ...s,
+        examMarks: tidyExamMarks(s.examMarks, examTypes),
         sections,
         classes: sortClasses([...new Set([...(s.classes || []).map((c) => clean(c, 20)).filter(Boolean), ...mine.map((r) => r.class)])]),
-        examTypes: [...new Set([...(s.examTypes || []).map((e) => clean(e, 60)).filter(Boolean), ...mine.map((r) => r.exam)])],
+        examTypes,
         created: idx >= 0 ? state.schools[idx].created : Date.now(),
       };
       if (idx >= 0) state.schools[idx] = saved;
@@ -578,6 +583,7 @@ export const storageService = {
       }
       school.classes = sortClasses(school.classes);
       if (!school.examTypes.includes(exam)) school.examTypes.push(exam);
+      (school.examMarks ??= {})[exam] ??= { full, pass };
       log(state, 'Results uploaded', `${school.name}, ${exam}: ${count} student results`);
       const totalForSchool = state.results.filter((r) => r.schoolId === school.id).length;
       known.set(school.id, { ...school, students: totalForSchool });

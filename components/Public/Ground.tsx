@@ -2,6 +2,7 @@ import React, { useEffect, useRef } from 'react';
 import { GROUND, PATH } from './hills';
 import Child, { CHILDREN } from './Child';
 import { A, SocialLinks } from './nav';
+import { BuildKaya } from './brands';
 import { STEPS, SuggestForm } from './Sections';
 
 // Hills only: everything under the school is one piece of ground. The path from the school door leads past the three steps to the suggestion box.
@@ -88,7 +89,7 @@ export const GroundSuggest = () => {
 export const GroundFoot = () => (
   <footer className="ground-foot no-print">
     <svg viewBox="0 0 1440 80" preserveAspectRatio="none" aria-hidden="true"><path fill="#173d2a" d="M0 46C130 12 270 8 420 26 600 48 760 62 930 40 1120 14 1290 20 1440 52V81H0z" /></svg>
-    <div><div className="foot-links"><ul className="foot-pages"><li><A to="/">Home</A></li><li><A to="/#how">How it works</A></li><li><A to="/#suggest">Send a suggestion</A></li><li><A to="/admin">Admin</A></li></ul><SocialLinks /></div>
-      <p>Schools publish these results themselves. If a mark looks wrong, ask the school office.</p><p>© {new Date().getFullYear()} ResultPublish Pro, made by <a href="https://buildkaya.website" target="_blank" rel="noopener">BuildKaya, buildkaya.website</a></p></div>
+    <div><div className="foot-links"><ul className="foot-pages"><li><A to="/">Home</A></li><li><A to="/#how">How it works</A></li><li><A to="/#suggest">Send a suggestion</A></li><li><A to="/privacy">Privacy policy</A></li><li><A to="/terms">Terms of use</A></li><li><A to="/admin">Admin</A></li></ul><SocialLinks /></div>
+      <p>Schools publish these results themselves. If a mark looks wrong, ask the school office.</p><p>© {new Date().getFullYear()} ResultPublish Pro, <span className="whitespace-nowrap">made by <BuildKaya /></span></p></div>
   </footer>
 );

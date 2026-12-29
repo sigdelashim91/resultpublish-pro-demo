@@ -2,7 +2,7 @@
 import React, { useRef, useState } from 'react';
 import { StudentResult, School } from '../../types';
 import { Download, Printer } from '../icons';
-import { cgpaOf, gradeSheet } from '../../shared/grading.js';
+import { cgpaOf, gradeKey, gradeSheet } from '../../shared/grading.js';
 
 interface ResultCardProps {
   result: StudentResult;
@@ -47,6 +47,8 @@ const ResultCard: React.FC<ResultCardProps> = ({ result, all, school }) => {
 
   const type = school.resultType || 'PERCENT', percent = type === 'PERCENT', { rows, passed, gpa } = gradeSheet(result, type), points = gpa === null ? 'NG' : gpa.toFixed(2);
 
+  const cells = [['Result', passed ? 'PASS' : 'FAIL'], ...(result.sectionTotal ? [['Section position', `${result.sectionRank} / ${result.sectionTotal}`], ['Class position', `${result.rank} / ${result.classTotal}`]] : [['Position', `${result.rank} / ${result.classTotal}`]]),
+    ...(percent ? [['Percent', `${result.percentage.toFixed(2)}%`]] : type === 'GPA' ? [['GPA', points]] : [['SGPA', points], ['CGPA', cgpaOf(all, result).cgpa.toFixed(2)]])];
   const optional = new Set((school.optionalSubjects?.[result.class] || []).map((x) => x.toLowerCase()));
   const many = rows.length > 7 ? 'md:!py-1.5' : 'md:!py-2.5';
   const hasCustomBg = school.marksheetTemplate === 'CUSTOM' && school.customTemplateUrl;
@@ -154,11 +156,11 @@ const ResultCard: React.FC<ResultCardProps> = ({ result, all, school }) => {
             </div>
 
             {/* Footer Summary: one ruled row, the result first */}
-            <div className={`grid ${type === 'CGPA' ? 'grid-cols-4' : 'grid-cols-3'} border-y-2 border-gray-800 mb-8 relative z-10 ${hasCustomBg ? 'bg-white/90' : ''}`}>
-                {[['Result', passed ? 'PASS' : 'FAIL'], ['Position', `${result.rank} / ${result.classTotal}`], ...(percent ? [['Percent', `${result.percentage.toFixed(2)}%`]] : type === 'GPA' ? [['GPA', points]] : [['SGPA', points], ['CGPA', cgpaOf(all, result).cgpa.toFixed(2)]])].map(([name, value], i) => (
-                    <div key={name} className={`py-2 md:py-4 px-2 md:px-4 ${i ? 'border-l border-gray-300' : ''}`}>
+            <div className={`summary border-y-2 border-gray-800 mb-8 relative z-10 ${hasCustomBg ? 'bg-white/90' : ''}`} style={{ '--n': cells.length } as React.CSSProperties}>
+                {cells.map(([name, value], i) => (
+                    <div key={name} className="py-2 md:py-4 px-2 md:px-4">
                         <span className="block text-xs md:text-sm text-gray-500">{name}</span>
-                        <span className={`block text-lg md:text-3xl font-semibold tabular-nums ${i ? 'text-gray-900' : value === 'PASS' ? 'text-green-700' : 'text-red-700'}`}>{value}</span>
+                        <span className={`block text-lg ${cells.length > 3 ? 'md:text-2xl' : 'md:text-3xl'} whitespace-nowrap font-semibold tabular-nums ${i ? 'text-gray-900' : value === 'PASS' ? 'text-green-700' : 'text-red-700'}`}>{value}</span>
                     </div>
                 ))}
             </div>
@@ -188,7 +190,7 @@ const ResultCard: React.FC<ResultCardProps> = ({ result, all, school }) => {
             </div>
             
             <div className="mt-4 text-center text-xs text-gray-500 border-t pt-2">
-                ABS means absent. {type === 'GPA' ? 'NG means not graded.' : 'F means below the pass marks.'} Powered by ResultPublish.
+                ABS: absent. {type === 'GPA' ? 'NG: not graded.' : 'F: below the pass marks.'} Grades start at these percents: {gradeKey(type)}. Powered by ResultPublish.
             </div>
         </div>
       </div>

@@ -53,7 +53,7 @@ test('results: any date, BS or AD, rank from 1, ABS, sections', async () => {
   assert.equal((await call('POST', '/api/admin/results', { schoolId: 's1', exam: 'Final', full: 100, pass: 35, rows, last: true })).status, 200);
   assert.equal((await find({})).status, 409);
   for (const dob of ['2066-01-05', '05-01-2066', '5/1/2066', '2066/01/05']) assert.equal((await find({ section: 'A', dob })).status, 200, dob);
-  const a = (await find({ section: 'A' })).body.results[0]; assert.deepEqual([a.rank, a.classTotal, a.percentage, a.status], [1, 4, 85, 'PASS']); assert.ok('Mathemetics' in a.marks);
+  const a = (await find({ section: 'A' })).body.results[0]; assert.deepEqual([a.rank, a.classTotal, a.percentage, a.status], [1, 4, 85, 'PASS']); assert.ok(a.sectionTotal >= 1 && a.sectionTotal <= a.classTotal && a.sectionRank === 1); assert.ok('Mathemetics' in a.marks);
   const c = (await find({ roll: '3', dob: '2066-01-07' })).body.results[0]; assert.equal(c.rank, 1);
   const b = (await find({ roll: '2', dob: '2067-01-23' })).body.results[0]; assert.deepEqual([b.name, b.rank, b.percentage, b.status, b.marks.Nepali], ['B', 3, 47.5, 'FAIL', 'ABS']);
   assert.equal((await find({ section: 'A', dob: '2066-01-06' })).status, 404); assert.equal((await find({ roll: '0', dob: '' })).status, 400);
@@ -233,6 +233,7 @@ test('sections with names are found wherever the school writes them', async () =
 test('full marks stop at 100, and the way to show results is kept', async () => {
   assert.equal((await call('POST', '/api/admin/results', { schoolId: 's1', exam: 'Over', full: 101, pass: 35, rows: [] })).status, 400);
   for (const [sent, kept] of [['GPA', 'GPA'], ['CGPA', 'CGPA'], ['x', 'PERCENT'], [undefined, 'PERCENT']]) assert.equal((await call('PUT', '/api/admin/schools/kind', { name: 'Kind', district: 'Kaski', resultType: sent })).body.resultType, kept);
+  assert.deepEqual((await call('PUT', '/api/admin/schools/kind', { name: 'Kind', district: 'Kaski', examTypes: ['Mid Term'], examMarks: { 'Mid Term': { full: 50, pass: 18 }, x: { full: 1, pass: 1 } } })).body.examMarks, { 'Mid Term': { full: 50, pass: 18 } });
   await call('DELETE', '/api/admin/schools/kind');
 });
 test('images cannot reach other files; deleting works', async () => {

@@ -53,11 +53,31 @@ export function rollKey(v) {
 }
 
 // The rows of one student out of all that match the class, roll and birthday, or null when they may be two students.
-// One exam may have been uploaded without sections and another with them; that is still the same student.
+// One exam may have been uploaded without sections and another with them; that is the same student only when the name is the same.
 export function oneStudent(rows, section) {
-  const mine = rows.filter((r) => !section || r.section === section || (!r.section && !rows.some((x) => x.section === section && x.exam === r.exam)));
-  const sections = new Set(mine.map((r) => r.section).filter(Boolean)), exams = new Set(mine.map((r) => r.exam));
-  return sections.size > 1 || exams.size < mine.length ? null : mine;
+  const same = (a, b) => clean(a.name).toLowerCase() === clean(b.name).toLowerCase();
+  const mine = rows.filter((r) => !section || r.section === section || (!r.section && !rows.some((x) => x.section === section && (x.exam === r.exam || !same(x, r)))));
+  const placed = mine.filter((r) => r.section), exams = new Set(mine.map((r) => r.exam));
+  return new Set(placed.map((r) => r.section)).size > 1 || exams.size < mine.length || mine.some((r) => !r.section && placed.some((x) => !same(x, r))) ? null : mine;
+}
+
+// What a parent may type. A roll number is only digits.
+export const typeRoll = (text) => ascii(text).replace(/\D/g, '').slice(0, 10);
+// A birthday writes its own slashes: 20670412 and 2067/4/12 both become 2067/04/12. A month stops at 12 and a day at 32, the longest in Bikram Sambat.
+export function typeDob(text, before = '') {
+  const t = ascii(text), whole = /^\d{1,2}\D/.test(t) && normalizeDob(t); // pasted with the day first
+  if (whole) return whole.replaceAll('-', '/');
+  const plain = t.replace(/[^\d/]/g, '').slice(0, 10);
+  if (text.length < before.length) return plain; // deleting: nothing is added back
+  const groups = t.split(/\D+/), year = groups[0].slice(0, 4);
+  if (year.length < 4) return groups.slice(1).some(Boolean) ? plain : year;
+  let rest = [groups[0].slice(4), ...groups.slice(1)].join('/').replace(/^\/+/, '').replace(/\/+/g, '/');
+  const part = (most, tens) => { // one number, and whether it is finished
+    let [, n, end] = /^(\d{0,2})(\/?)/.exec(rest); if (Number(n) > most || n === '00') { n = n[0]; end = ''; rest = rest.slice(2); } else rest = rest.slice(n.length + end.length);
+    return n.length === 1 && (Number(n) > tens || (end && n !== '0')) ? `0${n}` : n;
+  };
+  const month = part(12, 1), day = month.length === 2 ? part(32, 3) : '';
+  return `${year}/${month}${month.length === 2 ? `/${day}` : ''}`;
 }
 
 // "A to G", "A-G", "A, B, C", "Red, Blue" -> ['A', ...]

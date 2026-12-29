@@ -10,7 +10,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { MAX_MARKS, sortClasses, normalizeClass, normalizeDob, normalizeSection, oneStudent, rollKey } from './shared/normalize.js';
 import { sameDay } from './shared/bsDate.js';
 import { tidySocial } from './shared/social.js';
-import { RESULT_TYPES } from './shared/grading.js';
+import { RESULT_TYPES, tidyExamMarks } from './shared/grading.js';
 
 const root = import.meta.dirname;
 const DATA = path.resolve(process.env.DATA_DIR || path.join(root, 'data'));
@@ -167,6 +167,7 @@ function saveSchool(id, b) {
   for (const r of all('SELECT DISTINCT class, section FROM results WHERE school_id=? ORDER BY section', id)) { s.classes.push(r.class); if (r.section) s.sections[r.class] = [...new Set([...(s.sections[r.class] || []), r.section])]; }
   s.classes = sortClasses(new Set(s.classes)); s.optionalSubjects = lists(b.optionalSubjects);
   s.examTypes = [...new Set((b.examTypes || []).map((e) => clean(e, 60)).filter(Boolean).concat(all('SELECT DISTINCT exam FROM results WHERE school_id=?', id).map((r) => r.exam)))];
+  s.examMarks = tidyExamMarks(b.examMarks, s.examTypes);
   const old = one('SELECT data FROM schools WHERE id=?', id), isNew = !old, before = old ? JSON.parse(old.data) : {};
   run('INSERT INTO schools (id, data, created) VALUES (?,?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data', id, JSON.stringify(s), Date.now());
   for (const k of Object.keys(PICTURES)) if (before[k] && before[k] !== s[k]) fs.rmSync(path.join(IMAGES, path.basename(before[k])), { force: true }); // a replaced sign must not stay public
@@ -215,6 +216,7 @@ function saveResults(b) {
     }
     school.classes = sortClasses(school.classes);
     if (!school.examTypes.includes(exam)) school.examTypes.push(exam);
+    (school.examMarks ??= {})[exam] ??= { full, pass };
     const { id, ...data } = school;
     run('UPDATE schools SET data=? WHERE id=?', JSON.stringify(data), id);
     db.exec('COMMIT');
@@ -244,13 +246,15 @@ function findResults(b, ip) {
     // Students who passed everything come first, then by percentage. Equal marks share a position, so it is never 0.
     rank: 1 + one('SELECT COUNT(*) n FROM results WHERE school_id=? AND exam=? AND class=? AND (passed>? OR (passed=? AND percentage>?))', school.id, r.exam, r.class, r.passed, r.passed, r.percentage).n,
     classTotal: one('SELECT COUNT(*) n FROM results WHERE school_id=? AND exam=? AND class=?', school.id, r.exam, r.class).n,
+    ...(r.section && { sectionRank: 1 + one('SELECT COUNT(*) n FROM results WHERE school_id=? AND exam=? AND class=? AND section=? AND (passed>? OR (passed=? AND percentage>?))', school.id, r.exam, r.class, r.section, r.passed, r.passed, r.percentage).n,
+      sectionTotal: one('SELECT COUNT(*) n FROM results WHERE school_id=? AND exam=? AND class=? AND section=?', school.id, r.exam, r.class, r.section).n }),
   })) };
 }
 
 function overview() {
   const per = Object.fromEntries(all('SELECT school_id id, COUNT(*) n, MAX(uploaded) at FROM results GROUP BY school_id').map((r) => [r.id, r]));
   const schools = all('SELECT * FROM schools ORDER BY created DESC').map((r) => ({ ...JSON.parse(r.data), id: r.id, created: r.created, students: per[r.id]?.n || 0, lastUpload: per[r.id]?.at || 0 }));
-  return { schools, exams: all('SELECT school_id schoolId, exam, COUNT(*) students, SUM(passed) passed, MAX(uploaded) at FROM results GROUP BY school_id, exam ORDER BY at DESC'),
+  return { schools, exams: all('SELECT school_id schoolId, exam, COUNT(*) students, SUM(passed) passed, MAX(uploaded) at, MAX(full) AS full, MAX(pass) AS pass FROM results GROUP BY school_id, exam ORDER BY at DESC'),
     logs: all('SELECT * FROM logs ORDER BY id DESC LIMIT 50'), suggestions: all('SELECT * FROM suggestions ORDER BY id DESC LIMIT 200') };
 }
 

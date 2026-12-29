@@ -66,6 +66,28 @@ test('every history entry has its own id', async () => {
   const s = await fresh(); for (let i = 0; i < 5; i++) await s.saveSchool(await s.getSchool(id));
   const ids = (await s.getAdmin()).logs.map((l) => l.id); assert.equal(new Set(ids).size, 6);
 });
+test('only digits go into the roll number and the birthday', async () => {
+  const { typeDob, typeRoll } = await import('./shared/normalize.js'), keys = (s) => [...s].reduce((v, k) => (k === '<' ? typeDob(v.slice(0, -1), v) : typeDob(v + k, v)), '');
+  for (const s of ['20670412', '2067/4/12', '2067-04-12', '२०६७०४१२', '2067x04y12', '20670412999']) assert.equal(keys(s), '2067/04/12', s);
+  assert.deepEqual(['विकास', '206713', '20670433', '2067/12/32', '20670412<<<<', '2067/<'].map(keys), ['', '2067/1', '2067/04/3', '2067/12/32', '2067/0', '2067']);
+  assert.deepEqual([typeDob('28/7/2010'), typeDob('206/04/12', '2067/04/12')], ['2010/07/28', '206/04/12']); assert.deepEqual(['विकास12', '१२', '-5e3'].map(typeRoll), ['12', '12', '53']);
+});
+test('twins with one roll number and birthday are never mixed, and each sees both positions', async () => {
+  const s = await fresh(), boy = row({ name: 'Bikas', section: 'A' }), girl = row({ name: 'Bikasa', section: 'B', marks: { English: 90 } }), names = (section) => s.findResult({ schoolId: id, class: '10', section, roll: '50', dob: '2067/04/12' }).then((r) => r.results.map((x) => `${x.examType} ${x.name}`), (e) => e.status);
+  await up(s, 'X', boy, girl, row({ roll: '51', section: 'A', marks: { English: 99 } })); assert.deepEqual([await names(''), await names('A'), await names('B')], [409, ['X Bikas'], ['X Bikasa']]);
+  const [r] = (await s.findResult({ schoolId: id, class: '10', section: 'A', roll: '50', dob: '2067-04-12' })).results; assert.deepEqual([r.sectionRank, r.sectionTotal, r.rank, r.classTotal], [2, 2, 3, 3]);
+  const t = await fresh(), find2 = (section) => t.findResult({ schoolId: id, class: '10', section, roll: '50', dob: '2067-04-12' }).then((x) => x.results.map((y) => y.name), (e) => e.status);
+  await up(t, 'X', { ...girl, section: '' }); await up(t, 'Y', boy); assert.deepEqual([await find2(''), await find2('A')], [409, ['Bikas']]);
+});
+test('every exam brings its own full marks', async () => {
+  const { marksFor, tidyExamMarks } = await import('./shared/grading.js'), m = (school, exam, saved) => Object.values(marksFor(school, exam, saved)).join('/');
+  assert.deepEqual(['First Term', 'Mid Term', 'Final Examination', 'Final Term', 'First Semester', 'Other'].map((e) => m({}, e)), ['50/18', '50/18', '100/35', '100/35', '100/35', '100/35']);
+  assert.equal(m({ resultType: 'CGPA' }, 'First Semester'), '100/50'); assert.equal(m({}, 'First Term', { full: 100, pass: 40 }), '100/40'); assert.equal(m({ examMarks: { 'First Term': { full: 75, pass: 27 } } }, 'first term ', { full: 100, pass: 40 }), '75/27');
+  assert.deepEqual(tidyExamMarks({ a: { full: 50, pass: 18 }, b: { full: 500, pass: 1 }, c: { full: 50, pass: 60 }, gone: { full: 50, pass: 18 } }, ['A', 'b', 'c']), { A: { full: 50, pass: 18 } });
+  const s = await fresh(); await s.saveResults({ schoolId: id, exam: 'Mid Term', full: 40, pass: 14, rows: [row({ marks: { English: 30 } })] });
+  const { schools, exams } = await s.getAdmin(), school = schools.find((x) => x.id === id); assert.equal(m(school, 'Mid Term'), '40/14'); assert.equal(exams.find((e) => e.exam === 'Mid Term').full, 40);
+  await s.saveSchool({ ...school, examMarks: { ...school.examMarks, 'Mid Term': { full: 60, pass: 21 } } }); assert.equal(m(await s.getSchool(id), 'Mid Term'), '60/21'); assert.equal((await s.findResult({ schoolId: id, class: '10', section: '', roll: '50', dob: '2067-04-12' })).results[0].fullMarks, 40, 'saved results keep their marks');
+});
 test('percentage, GPA and CGPA', async () => {
   const { gradeSheet, cgpaOf } = await import('./shared/grading.js'), r = (marks, uploadedAt = 1) => ({ marks, fullMarks: 100, passMarks: 35, uploadedAt });
   const letters = (type) => gradeSheet(r({ a: 90, b: 89.99, c: 70, d: 60, e: 50, f: 40, g: 35 }), type).rows.map((x) => x.grade).join(' ');
