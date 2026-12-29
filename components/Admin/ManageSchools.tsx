@@ -24,7 +24,7 @@ const Picture = ({ field, name, hint, value, onChange, wide }: { field: string; 
           <input type="file" accept="image/png,image/jpeg,image/webp" className="sr-only" aria-label={name} onChange={(e) => { choose(e.target.files?.[0]); e.target.value = ''; }} />
           {value ? <span className="w-full h-full bg-white p-2 flex items-center justify-center"><img src={value} alt={`${name} preview`} className={`max-h-full max-w-full object-contain ${wide ? 'rounded' : ''}`} /></span> : <><UploadCloud strokeWidth={1.5} size={18} className="mb-1" />{busy ? 'Please wait…' : 'Upload'}</>}
         </label>
-        {value && <button type="button" onClick={() => onChange(undefined)} aria-label={`Remove ${name}`} className="absolute top-1.5 right-1.5 w-9 h-9 rounded-full bg-red-700 hover:bg-red-800 text-white text-gray-900 flex items-center justify-center shadow"><X strokeWidth={1.5} size={16} /></button>}
+        {value && <button type="button" onClick={() => onChange(undefined)} aria-label={`Remove ${name}`} className="absolute top-1.5 right-1.5 w-9 h-9 rounded-full bg-red-700 hover:bg-red-800 text-white flex items-center justify-center shadow"><X strokeWidth={1.5} size={16} /></button>}
       </div>
       <p className={`text-xs mt-1.5 ${error ? 'text-red-800' : 'text-gray-500'}`} role={error ? 'alert' : undefined}>{error || hint}</p>
     </div>
@@ -100,7 +100,7 @@ const ManageSchools = ({ data, reload }: { data: AdminData; reload: () => Promis
           <button onClick={() => { setNote(''); setEdit({ school: s, isNew: false }); }} aria-label={`Edit ${s.name}`} className="p-3 rounded text-gray-600 hover:bg-gray-200"><Edit strokeWidth={1.5} size={18} /></button>
           <button onClick={() => setRemove(s)} aria-label={`Delete ${s.name}`} className="p-3 rounded text-red-800 hover:bg-red-500/10"><Trash2 strokeWidth={1.5} size={18} /></button></li>))}</ul>
         : <p className="border-y border-gray-300 py-10 text-gray-600">No schools yet. Press “Add school” to start.</p>}
-      {remove && <Confirm title={`Delete ${remove.name}?`} text="The school and all its results will be removed from the website. Its folder on your Desktop stays." yes="Delete school" onNo={() => setRemove(null)} onYes={async () => { await storageService.deleteSchool(remove.id); setRemove(null); setNote(''); await reload(); }} />}
+      {remove && <Confirm title={`Delete ${remove.name}?`} text="The school and all its results will be removed from the website. This cannot be undone." yes="Delete school" onNo={() => setRemove(null)} onYes={async () => { await storageService.deleteSchool(remove.id); setRemove(null); setNote(''); await reload(); }} />}
     </div>
   );
 };

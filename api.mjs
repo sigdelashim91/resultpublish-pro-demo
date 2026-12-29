@@ -7,8 +7,9 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { randomBytes, randomInt, randomUUID, scryptSync, timingSafeEqual } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
-import { sortClasses, normalizeClass, normalizeDob, normalizeSection, rollKey } from './shared/normalize.js';
+import { sortClasses, normalizeClass, normalizeDob, normalizeSection, oneStudent, rollKey } from './shared/normalize.js';
 import { sameDay } from './shared/bsDate.js';
+import { tidySocial } from './shared/social.js';
 
 const root = import.meta.dirname;
 const DATA = path.resolve(process.env.DATA_DIR || path.join(root, 'data'));
@@ -58,18 +59,9 @@ export function setPassword(text) { if (!ready()) return false; setSetting('pass
 
 // The look of the public website, chosen in the admin panel.
 const LOOKS = ['hills', 'ink', 'blue'];
-// Contact and social links in the footer. Only real addresses of each site are accepted.
-const SITES = { facebook: ['facebook.com', 'fb.com'], instagram: ['instagram.com'], youtube: ['youtube.com', 'youtu.be'], tiktok: ['tiktok.com'] };
 const social = () => JSON.parse(setting('social') || '{"whatsapp":"9779763667441"}');
 function saveSocial(b) {
-  const out = {}, phone = String(b.whatsapp ?? '').replace(/[\s+()-]/g, '');
-  if (phone) { if (!/^\d{8,15}$/.test(phone)) throw fail(400, 'Write the WhatsApp number with its country code, for example 9779800000000.'); out.whatsapp = /^9\d{9}$/.test(phone) ? `977${phone}` : phone; }
-  for (const [k, hosts] of Object.entries(SITES)) {
-    const text = clean(b[k], 300); if (!text) continue;
-    let u; try { u = new URL(/^https?:\/\//i.test(text) ? text : `https://${text}`); } catch { /* reported below */ }
-    if (!u || !hosts.some((h) => u.hostname === h || u.hostname.endsWith(`.${h}`))) throw fail(400, `The ${k[0].toUpperCase() + k.slice(1)} link must be a ${hosts[0]} address.`);
-    u.protocol = 'https:'; out[k] = u.href;
-  }
+  const out = tidySocial(b);
   setSetting('social', JSON.stringify(out)); log('Contact links changed', Object.keys(out).join(', ') || 'None');
   return look();
 }
@@ -235,15 +227,14 @@ function findResults(b, ip) {
   const school = schoolRow(String(b.schoolId)); // first, so made-up schools cannot fill the list of tries
   const wide = attempts(`all ${ip}`, 3000), t = attempts(`${ip} ${school.id} ${cls} ${key}`, 8); // many families share one mobile network
   const days = sameDay(dob);
-  const rows = all(`SELECT * FROM results WHERE school_id=? AND class=? AND roll_key=? AND dob IN (${days.map(() => '?')}) ORDER BY uploaded DESC`, school.id, cls, key, ...days)
-    .filter((r) => !section || !r.section || r.section === section);
+  const rows = oneStudent(all(`SELECT * FROM results WHERE school_id=? AND class=? AND roll_key=? AND dob IN (${days.map(() => '?')}) ORDER BY uploaded DESC`, school.id, cls, key, ...days), section);
+  if (!rows) throw fail(409, 'More than one student matches. Please choose the section too.');
   if (!rows.length) {
     t.n++; wide.n++;
     const inClass = all('SELECT section FROM results WHERE school_id=? AND class=? AND roll_key=?', school.id, cls, key).filter((r) => !section || !r.section || r.section === section);
     const where = `${/^\d/.test(cls) ? `class ${cls}` : cls}${section ? ` section ${section}` : ''}`;
     throw fail(404, inClass.length ? 'The date of birth does not match the school record. Please check the year, month and day.' : one('SELECT 1 FROM results WHERE school_id=? AND class=?', school.id, cls) ? `Roll number ${clean(b.roll, 20)} was not found in ${where}. Please check the roll number${section ? ' and section' : ''}.` : `The result of ${where} is not published yet.`);
   }
-  if (new Set(rows.map((r) => r.section)).size > 1) throw fail(409, 'More than one student matches. Please choose the section too.');
   return { school, results: rows.map((r) => ({
     id: `${r.exam}`, schoolId: school.id, examType: r.exam, name: r.name, roll: r.roll, class: r.class, section: r.section, dob, marks: JSON.parse(r.marks), fullMarks: r.full, passMarks: r.pass,
     totalMarks: r.total, percentage: r.percentage, status: r.passed ? 'PASS' : 'FAIL', uploadedAt: r.uploaded,

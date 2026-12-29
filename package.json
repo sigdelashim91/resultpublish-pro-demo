@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "vite",
     "start": "vite build && node server.mjs",
-    "test": "node --test test.mjs",
+    "test": "node --test test.mjs test-storage.mjs",
     "build": "vite build",
     "preview": "vite preview"
   },

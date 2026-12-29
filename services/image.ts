@@ -8,7 +8,9 @@ export async function preparePicture(file: File, field: string): Promise<string>
     if (field === 'principalSignatureUrl' || field === 'stampUrl') { const { cutout } = await import('./cutout.js'); return await asDataUrl(await cutout(url) as Blob); }
     const img = await load(url), logo = field === 'logoUrl', scale = Math.min(1, (logo ? 500 : 1600) / Math.max(img.naturalWidth, img.naturalHeight));
     const c = Object.assign(document.createElement('canvas'), { width: Math.round(img.naturalWidth * scale), height: Math.round(img.naturalHeight * scale) });
-    c.getContext('2d')!.drawImage(img, 0, 0, c.width, c.height);
+    const pen = c.getContext('2d')!;
+    if (!logo) { pen.fillStyle = '#fff'; pen.fillRect(0, 0, c.width, c.height); } // a JPG has no clear parts, they would turn black
+    pen.drawImage(img, 0, 0, c.width, c.height);
     return logo ? c.toDataURL('image/png') : c.toDataURL('image/jpeg', 0.85);
   } finally { URL.revokeObjectURL(url); }
 }

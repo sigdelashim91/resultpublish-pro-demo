@@ -1,16 +1,17 @@
 import { AdminData, AuditLog, DirectorySchool, Look, School, Social, StudentResult, Suggestion } from '../types';
 import nawalpurRaw from '../shared/nawalpur.json';
 import { normalizeSchool, schoolMatches } from '../shared/schoolSearch.js';
-import { normalizeClass, normalizeDob, normalizeSection, rollKey, sortClasses } from '../shared/normalize.js';
+import { normalizeClass, normalizeDob, normalizeSection, oneStudent, rollKey, sortClasses } from '../shared/normalize.js';
 import { sameDay } from '../shared/bsDate.js';
+import { tidySocial } from '../shared/social.js';
 
 const TOKEN = 'rp_demo_token';
 const STORE_KEY = 'rp_demo_state_v1';
 
 export const session = {
-  get: () => sessionStorage.getItem(TOKEN),
-  set: (t: string) => sessionStorage.setItem(TOKEN, t),
-  clear: () => sessionStorage.removeItem(TOKEN),
+  get: () => { try { return sessionStorage.getItem(TOKEN); } catch { return null; } }, // blocked storage: signed in until the page is closed
+  set: (t: string) => { try { sessionStorage.setItem(TOKEN, t); } catch { /* blocked */ } },
+  clear: () => { try { sessionStorage.removeItem(TOKEN); } catch { /* blocked */ } },
 };
 
 export class ApiError extends Error {
@@ -203,30 +204,44 @@ function seedState(): DemoState {
   };
 }
 
-let memoryState: DemoState | null = null;
+// The state as last read or written, with its text. Another tab may save at any time, so the text is compared on every read.
+let memory: DemoState | null = null;
+let memoryRaw: string | null = null;
 
 function loadState(): DemoState {
-  if (memoryState) return memoryState;
+  let raw: string | null = null;
+  try { raw = localStorage.getItem(STORE_KEY); } catch { /* storage is blocked: the demo lasts until the page is closed */ }
+  if (memory && raw === memoryRaw) return memory;
   try {
-    const raw = localStorage.getItem(STORE_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw) as DemoState;
-      if (Array.isArray(parsed.schools) && Array.isArray(parsed.results)) {
-        memoryState = parsed;
-        return parsed;
-      }
+    const parsed = JSON.parse(raw || 'null') as DemoState | null;
+    if (Array.isArray(parsed?.schools) && Array.isArray(parsed?.results)) {
+      memoryRaw = raw;
+      return (memory = parsed!);
     }
-  } catch { /* ignore storage errors */ }
+  } catch { /* damaged: start again */ }
   const initial = seedState();
-  saveState(initial);
+  try { saveState(initial); } catch { /* full: the samples can still be shown */ }
   return initial;
 }
 
 function saveState(state: DemoState) {
-  memoryState = state;
+  const raw = JSON.stringify(state);
   try {
-    localStorage.setItem(STORE_KEY, JSON.stringify(state));
-  } catch { /* keep in memory even if localStorage quota is exceeded */ }
+    localStorage.setItem(STORE_KEY, raw);
+    memoryRaw = raw;
+  } catch (e) {
+    if ((e as Error).name !== 'SecurityError') {
+      memory = null; // forget the change that could not be kept
+      throw new ApiError('This was not saved, because the storage of this browser is full. Use fewer pictures, or delete old results first.', 507);
+    }
+    memoryRaw = null;
+  }
+  memory = state;
+}
+
+// Every entry has its own id, also two in the same millisecond. Only the last 50 are shown, so only those are kept.
+function log(state: DemoState, action: string, details: string, type: AuditLog['type'] = 'success') {
+  state.logs = [{ id: Math.max(0, ...state.logs.map((l) => l.id)) + 1, action, details, timestamp: Date.now(), type }, ...state.logs].slice(0, 50);
 }
 
 const brief = (s: Partial<School> & { id?: string; name: string; district: string; address: string }) => ({
@@ -323,7 +338,7 @@ export const storageService = {
 
   saveSocial: async (social: Social): Promise<{ look: Look; social: Social }> => {
     const state = loadState();
-    state.social = social;
+    state.social = tidySocial(social);
     saveState(state);
     return { look: state.look, social: state.social };
   },
@@ -346,10 +361,10 @@ export const storageService = {
     const school = state.schools.find((s) => s.id === q.schoolId);
     if (!school) throw new ApiError('School not found.', 404);
     const days = sameDay(dob);
-    const rows = state.results
+    const rows: StoredResult[] | null = oneStudent(state.results
       .filter((r) => r.schoolId === school.id && r.class === cls && r.rollKey === key && days.includes(r.dob))
-      .filter((r) => !section || !r.section || r.section === section)
-      .sort((a, b) => b.uploaded - a.uploaded);
+      .sort((a, b) => b.uploaded - a.uploaded), section);
+    if (!rows) throw new ApiError('More than one student matches. Please choose the section too.', 409);
 
     if (!rows.length) {
       const inClass = state.results
@@ -365,10 +380,6 @@ export const storageService = {
             : `The result of ${where} is not published yet.`,
         404,
       );
-    }
-
-    if (new Set(rows.map((r) => r.section)).size > 1) {
-      throw new ApiError('More than one student matches. Please choose the section too.', 409);
     }
 
     return {
@@ -471,7 +482,7 @@ export const storageService = {
     };
     if (idx >= 0) state.schools[idx] = saved;
     else state.schools.unshift(saved);
-    state.logs.unshift({ id: Date.now(), action: idx >= 0 ? 'School updated' : 'School added', details: saved.name, timestamp: Date.now(), type: 'success' });
+    log(state, idx >= 0 ? 'School updated' : 'School added', saved.name);
     saveState(state);
     known.set(saved.id, saved);
     return saved;
@@ -482,7 +493,7 @@ export const storageService = {
     const found = state.schools.find((s) => s.id === id);
     state.schools = state.schools.filter((s) => s.id !== id);
     state.results = state.results.filter((r) => r.schoolId !== id);
-    if (found) state.logs.unshift({ id: Date.now(), action: 'School removed', details: found.name, timestamp: Date.now(), type: 'warning' });
+    if (found) log(state, 'School removed', found.name, 'warning');
     saveState(state);
     known.delete(id);
     return { ok: true };
@@ -491,7 +502,7 @@ export const storageService = {
   deleteExam: async (schoolId: string, exam: string) => {
     const state = loadState();
     state.results = state.results.filter((r) => !(r.schoolId === schoolId && r.exam === exam));
-    state.logs.unshift({ id: Date.now(), action: 'Exam removed', details: exam, timestamp: Date.now(), type: 'warning' });
+    log(state, 'Exam removed', exam, 'warning');
     saveState(state);
     return { ok: true };
   },
@@ -543,7 +554,7 @@ export const storageService = {
     }
     school.classes = sortClasses(school.classes);
     if (!school.examTypes.includes(exam)) school.examTypes.push(exam);
-    state.logs.unshift({ id: Date.now(), action: 'Results uploaded', details: `${school.name}, ${exam}: ${count} student results`, timestamp: Date.now(), type: 'success' });
+    log(state, 'Results uploaded', `${school.name}, ${exam}: ${count} student results`);
     saveState(state);
     const totalForSchool = state.results.filter((r) => r.schoolId === school.id).length;
     known.set(school.id, { ...school, students: totalForSchool });

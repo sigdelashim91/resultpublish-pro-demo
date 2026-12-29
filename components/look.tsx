@@ -10,6 +10,7 @@ export const LOOKS: { id: Look; name: string; text: string; bar: string; fonts: 
 ];
 const known = (v: string | null): Look | undefined => LOOKS.find((l) => l.id === v)?.id;
 const KEY = 'rp_look';
+const remembered = () => { try { return known(localStorage.getItem(KEY)); } catch { return undefined; } };
 
 function dress(look: Look) {
   const l = LOOKS.find((x) => x.id === look)!, id = `fonts-${look}`;
@@ -24,9 +25,9 @@ export const useLook = () => useContext(Context);
 
 export const LookProvider = ({ children }: { children: React.ReactNode }) => {
   const [preview] = useState(() => known(new URLSearchParams(location.search).get('look')));
-  const [look, set] = useState<Look | undefined>(() => preview || known(localStorage.getItem(KEY)));
+  const [look, set] = useState<Look | undefined>(() => preview || remembered());
   const [social, setSocial] = useState<Social>({});
-  const setLook = (l: Look) => { localStorage.setItem(KEY, l); set(l); };
+  const setLook = (l: Look) => { try { localStorage.setItem(KEY, l); } catch { /* blocked or full: only this visit */ } set(l); };
   useEffect(() => { storageService.getLook().then((r) => { setSocial(r.social); if (!preview) setLook(known(r.look) || 'hills'); }, () => set((l) => l || 'hills')); }, [preview]);
   React.useLayoutEffect(() => { if (look) dress(look); }, [look]);
   return look ? <Context.Provider value={{ look, setLook, social, setSocial }}>{children}</Context.Provider> : null; // a first visit waits for one small request instead of flashing the wrong design

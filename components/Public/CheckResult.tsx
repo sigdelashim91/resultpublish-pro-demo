@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useNavigationType, useParams } from 'react-router-dom';
 import { AlertTriangle } from '../icons';
 import { School, StudentResult } from '../../types';
 import { storageService } from '../../services/storage';
@@ -52,19 +52,25 @@ const Answer = ({ r, garland, exams }: { r: StudentResult; garland: boolean; exa
   );
 };
 
+// The last result, kept only while the page is open, so Back and Forward can show it again. `id` is also in its history entry.
+type Form = { class: string; section: string; roll: string; dob: string };
+type Found = { school: School; results: StudentResult[] };
+let last: { id: number; schoolId: string; f: Form; found: Found } | undefined;
+const fromHistory = () => (last && history.state?.result === last.id ? last.found : null);
+
 const CheckResult = () => {
   const { look } = useLook(), { schoolId } = useParams(), navigate = useNavigate(), move = useMove();
-  const [school, setSchool] = useState<School | undefined>(() => storageService.knownSchool(schoolId!)), [f, setF] = useState({ class: '', section: '', roll: '', dob: '' });
-  const [error, setError] = useState(''), [busy, setBusy] = useState(false), [found, setFound] = useState<{ school: School; results: StudentResult[] } | null>(null), [exam, setExam] = useState(0);
+  const [school, setSchool] = useState<School | undefined>(() => storageService.knownSchool(schoolId!)), cameBack = useNavigationType() === 'POP', [f, setF] = useState<Form>(() => (cameBack && last?.schoolId === schoolId ? last!.f : { class: '', section: '', roll: '', dob: '' }));
+  const [error, setError] = useState(''), [busy, setBusy] = useState(false), [found, setFound] = useState<Found | null>(fromHistory), [exam, setExam] = useState(0);
   useEffect(() => { storageService.getSchool(schoolId!).then((s) => (s.id === schoolId ? setSchool(s) : navigate(`/school/${s.id}`, { replace: true })), (e) => { if (e.status === 404) navigate('/', { replace: true, state: { gone: true } }); else setError(e.message); }); }, [schoolId, navigate]);
 
-  useEffect(() => { const back = () => setFound(null); window.addEventListener('popstate', back); return () => window.removeEventListener('popstate', back); }, []); // Back from a result returns to the filled-in form
+  useEffect(() => { const back = () => setFound(fromHistory()); window.addEventListener('popstate', back); return () => window.removeEventListener('popstate', back); }, []); // Back from a result returns to the filled-in form, Forward to the result
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault(); setError('');
     if (!f.class) return setError('Please choose the class.');
     setBusy(true);
-    try { const answer = await storageService.findResult({ schoolId: schoolId!, ...f }); history.pushState(history.state, ''); withTransition(() => { flushSync(() => { setFound(answer); setExam(0); }); window.scrollTo({ top: 0, behavior: 'instant' }); }); } catch (err: any) { setError(err.message); }
+    try { const answer = await storageService.findResult({ schoolId: schoolId!, ...f }); last = { id: Date.now(), schoolId: schoolId!, f, found: answer }; history.pushState({ ...history.state, result: last.id }, ''); withTransition(() => { flushSync(() => { setFound(answer); setExam(0); }); window.scrollTo({ top: 0, behavior: 'instant' }); }); } catch (err: any) { setError(err.message); }
     setBusy(false);
   };
 

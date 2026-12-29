@@ -9,8 +9,8 @@ const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 // Changes the page inside a view transition, so the header stays still while the content crosses over. Older browsers just change.
 export function withTransition(change: () => void | Promise<void>) {
-  const doc = document as Document & { startViewTransition?: (f: () => void | Promise<void>) => unknown };
-  if (doc.startViewTransition && !calm() && !document.hidden) doc.startViewTransition(change); else change();
+  const doc = document as Document & { startViewTransition?: (f: () => void | Promise<void>) => { ready: Promise<void> } };
+  if (doc.startViewTransition && !calm() && !document.hidden) doc.startViewTransition(change).ready.catch(() => {}); else change(); // a quick second click skips the animation, which is no fault
 }
 let arrived: (() => void) | undefined;
 export function useMove() {

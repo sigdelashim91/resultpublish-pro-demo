@@ -203,6 +203,23 @@ test('the Excel reader names what is written twice', async () => {
   const r = await readExcel(new File(['Roll,Name,Class,Section,DOB,Science,Science\n5,A,10,A,2067-04-12,60,20\n05,B,X,a,2067-05-05,70,30\n5,C,10,B,2067-06-06,70,30\n'], 'a.csv'));
   assert.deepEqual([r.rows.length, r.repeated], [3, ['subject Science', 'roll 5 in class 10 A']]);
 });
+test('an exam without sections and one with them belong to the same student', async () => {
+  const up = (exam, ...rows) => call('POST', '/api/admin/results', { schoolId: 's1', exam, full: 100, pass: 35, last: true, rows: rows.map((r) => ({ roll: 31, class: '3', dob: '2070-04-12', marks: { A: 50 }, ...r })) });
+  await up('Mix 1', { name: 'M' }); await up('Mix 2', { name: 'M', section: 'A' });
+  for (const section of ['', 'A']) assert.equal((await find({ class: '3', roll: '31', dob: '2070-04-12', section })).body.results.length, 2);
+  await up('Mix 2', { name: 'Other' }); // another student with that roll and birthday, in the same exam
+  assert.equal((await find({ class: '3', roll: '31', dob: '2070-04-12' })).status, 409); assert.deepEqual((await find({ class: '3', roll: '31', dob: '2070-04-12', section: 'A' })).body.results.map((r) => r.name), ['M', 'M']);
+});
+test('GPA columns are not subjects, a percent is out of 100, and old Mac dates are right', async () => {
+  const r = await excel('Roll,Name,Class,DOB,Maths,Final GPA,Final Grade,Grade Point Average (GPA),English GPA\n1,A,10 Section B,2067-04-12,40%,3.6,3.6,3.6,3.2\n');
+  assert.deepEqual([r.subjects, r.outOf, normalizeClass(r.rows[0].class)], [['Maths'], [100], { name: '10', section: 'B' }]);
+  const X = await import('xlsx'), book = (old) => { const b = X.utils.book_new(), s = X.utils.aoa_to_sheet([['Roll', 'Name', 'Class', 'DOB', 'Maths'], [1, 'A', 9, 40000, 80], [2, 'B', 9, '2067-04-12', 80]]); s.D2.z = 'yyyy-mm-dd'; X.utils.book_append_sheet(b, s, 'S'); b.Workbook = { WBProps: { date1904: old } }; return new File([X.write(b, { type: 'buffer', bookType: 'xlsx' })], 'a.xlsx'); };
+  assert.deepEqual((await excel(book(true))).rows.map((x) => x.dob), ['2013-07-07', '2067-04-12']); assert.equal((await excel(book(false))).rows[0].dob, '2009-07-06');
+});
+test('admission numbers and fees are not marks, and a date may end in BS or AD', async () => {
+  const r = await excel('Roll,Name,Class,DOB,Maths,Admission No,Fee,Ward No.,House\n1,A,10,2067-04-12 BS,80,45,50,3,2\n2,B,10,2067/4/12 (B.S.),80,46,50,3,2\n3,C,10,28/7/2010 A.D.,80,47,50,3,2\n4,D,10,2067-04-12BS,80,47,50,3,2\n');
+  assert.deepEqual([r.subjects, r.rows.map((x) => x.dob)], [['Maths'], ['2067-04-12', '2067-04-12', '2010-07-28', '2067-04-12']]);
+});
 test('images cannot reach other files; deleting works', async () => {
   assert.equal((await fetch(`${base}/images/..%2Fresults.sqlite`)).status, 404); assert.equal((await fetch(`${base}/images/results.sqlite`)).status, 404);
   assert.equal((await call('DELETE', '/api/admin/schools/s1')).status, 200); assert.equal((await find({})).status, 404); assert.equal((await call('GET', '/api/admin')).body.schools.length, 1);

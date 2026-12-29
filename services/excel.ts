@@ -7,6 +7,7 @@ export interface ParsedExcel { rows: UploadRow[]; subjects: string[]; noDob: num
 export async function readExcel(file: File): Promise<ParsedExcel> {
   const XLSX = await import('xlsx');
   const book = /\.csv$/i.test(file.name) ? XLSX.read(await file.text(), { type: 'string', raw: true }) : XLSX.read(await file.arrayBuffer());
+  const from1904 = book.Workbook?.WBProps?.date1904 ? 1462 : 0; // files from old Macs count days from 1904, not 1900
   const out: ParsedExcel = { rows: [], subjects: [], noDob: 0, skipped: 0, highest: 0, repeated: [], unreadable: [], noMarks: 0, asAbsent: 0, notMarks: [], outOf: [] };
   const repeated = new Set<string>(), students = new Set<string>();
   const subjects = new Set<string>(), notMarks = new Set<string>(), outOf = new Set<number>();
@@ -43,13 +44,13 @@ export async function readExcel(file: File): Promise<ParsedExcel> {
         if (mark === undefined) out.unreadable.push(`“${clean(v)}” (${s.title}, roll ${clean(r[roll])})`);
         if (mark === null || mark === undefined) continue;
         if (letter === 'A') out.asAbsent++;
-        const of = !parts && /\/\s*(\d+)$/.exec(letter); if (of) outOf.add(Number(of[1]));
+        const of = !parts && /\/\s*(\d+)$|%$/.exec(letter); if (of) outOf.add(Number(of[1] || 100)); // a percent is out of 100
         const before = parts ? marks[s.title] : undefined; // absent or F in one part counts for the whole subject
         marks[s.title] = typeof before === 'number' && typeof mark === 'number' ? before + mark : typeof before === 'string' ? before : mark; subjects.add(s.title);
         const sum = marks[s.title]; if (typeof sum === 'number' && sum > out.highest) out.highest = sum;
       }
       if (!Object.keys(marks).length) { out.noMarks++; continue; }
-      const born = normalizeDob(r[dob], order);
+      const day = r[dob], born = normalizeDob(typeof day === 'number' && day < 80000 ? day + from1904 : day, order);
       if (!born) out.noDob++;
       out.rows.push({ name: clean(r[name]), roll: clean(r[roll]), class: c, section: own, dob: born, marks });
     }

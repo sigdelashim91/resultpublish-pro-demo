@@ -75,7 +75,7 @@ const ExcelUpload = ({ data, reload }: { data: AdminData; reload: () => Promise<
         {picked && <button onClick={send} disabled={progress !== null} className="h-12 px-6 rounded btn-accent font-semibold disabled:opacity-60">{progress === null ? 'Upload results' : `Saving ${Math.round(progress * 100)}%`}</button>}
       </section>
       {data.exams.length > 0 && <section><h2 className="font-semibold mb-3">Uploaded results</h2><ul className="border-t border-gray-300 divide-y divide-gray-200">{data.exams.map((e) => <li key={e.schoolId + e.exam} className="px-4 py-3 flex items-center justify-between gap-3 text-sm"><span className="min-w-0"><span className="block font-medium">{e.exam}</span><span className="block text-gray-600 truncate">{data.schools.find((s) => s.id === e.schoolId)?.name}, {e.students.toLocaleString('en-IN')} students</span></span><button onClick={() => setRemove(e)} aria-label={`Delete ${e.exam}`} className="p-3 rounded text-red-800 hover:bg-red-500/10"><Trash2 strokeWidth={1.5} size={18} /></button></li>)}</ul></section>}
-      {remove && <Confirm title="Delete these results?" text={`${remove.exam} will be removed from the website for every student. The Excel copy on your Desktop stays.`} yes="Delete results" onNo={() => setRemove(null)} onYes={async () => { await storageService.deleteExam(remove.schoolId, remove.exam); setRemove(null); await reload(); }} />}
+      {remove && <Confirm title="Delete these results?" text={`${remove.exam} will be removed from the website for every student. This cannot be undone.`} yes="Delete results" onNo={() => setRemove(null)} onYes={async () => { await storageService.deleteExam(remove.schoolId, remove.exam); setRemove(null); await reload(); }} />}
     </div>
   );
 };

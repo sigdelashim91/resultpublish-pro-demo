@@ -37,7 +37,7 @@ function readClass(value) {
   const compact = text.replace(/[.\s]/g, '');
   const whole = classWord(compact);
   if (whole) return { name: whole, section: '' };
-  const split = /^(\d{1,2}(?:ST|ND|RD|TH)?|[A-Z]+)[\s\-/(]+([A-Z0-9]+)\)?$/.exec(text) || /^(\d{1,2})([A-Z])$/.exec(compact);
+  const split = /^(\d{1,2}(?:ST|ND|RD|TH)?|[A-Z]+)[\s\-/(]+(?:SEC(?:TION)?[\s.:-]+)?([A-Z0-9]+)\)?$/.exec(text) || /^(\d{1,2})([A-Z])$/.exec(compact);
   const name = split && classWord(split[1]);
   if (name) return { name, section: split[2] };
   return { name: text.slice(0, 20), section: '' };
@@ -49,6 +49,14 @@ export const normalizeSection = (v) => said(ascii(v).replace(/["'“”‘’]/g
 export function rollKey(v) {
   const t = said(ascii(v).toUpperCase().replace(/\s/g, ''));
   return (/^\d+(\.0+)?$/.test(t) ? t.replace(/\.0+$/, '').replace(/^0+(?=\d)/, '') : t).slice(0, 30);
+}
+
+// The rows of one student out of all that match the class, roll and birthday, or null when they may be two students.
+// One exam may have been uploaded without sections and another with them; that is still the same student.
+export function oneStudent(rows, section) {
+  const mine = rows.filter((r) => !section || r.section === section || (!r.section && !rows.some((x) => x.section === section && x.exam === r.exam)));
+  const sections = new Set(mine.map((r) => r.section).filter(Boolean)), exams = new Set(mine.map((r) => r.exam));
+  return sections.size > 1 || exams.size < mine.length ? null : mine;
 }
 
 // "A to G", "A-G", "A, B, C", "Red, Blue" -> ['A', ...]
@@ -69,7 +77,7 @@ const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', '
 export function normalizeDob(value, order = 'dmy') {
   if (value instanceof Date) return Number.isNaN(+value) ? '' : value.toISOString().slice(0, 10);
   if (typeof value === 'number' && value > 10000 && value < 80000) return new Date(Math.round((value - 25569) * 864e5)).toISOString().slice(0, 10);
-  const t = ascii(value).replace(/[T ]\d{1,2}:\d{2}.*$/, '');
+  const t = ascii(value).replace(/[T ]\d{1,2}:\d{2}.*$/, '').replace(/[\s(]*(B\.?S|A\.?D)\.?\s*\)?$/i, ''); // "2067-04-12 BS"
   let y, m, d, x;
   if ((x = /^(\d{4})\s*[-/.\s]\s*(\d{1,2})\s*[-/.\s]\s*(\d{1,2})$/.exec(t)) || (x = /^(\d{4})(\d{2})(\d{2})$/.exec(t))) [, y, m, d] = x;
   else if ((x = /^(\d{1,2})\s*[-/.\s]\s*(\d{1,2})\s*[-/.\s]\s*(\d{4})$/.exec(t))) {
@@ -101,7 +109,7 @@ const ROLES = [
   ['phone', /^(parents?|guardians?|fathers?|mothers?|students?)?(tele)?(phone|mobile|contact)(no|number|num)?$|^(parents?|guardians?)(no|number|num)$/],
   ['class', /^(class|std|standard|कक्षा)(name)?$/],
 ];
-const NOT_SUBJECT = /^((grand|sub)?total(marks?|obtained)*\d*|(marks?)?obtained(marks?)?|fullmarks?|passmarks?|percent(age)?|per|gpa|cgpa|gradepoint|result|results|(class|section|overall)?(rank|position)(in(the)?(class|section))?(no)?|division|remarks?|sn|(s|sr|sl)?no|sr|sl|serial(no|number)?|id|(student|school|i?emis)(id|code|no|number)|i?emis|reg(d|n|istration)?(no|number)|address|district|gender|sex|parents?(name)?|guardians?(name)?|fathers?(name)?|mothers?(name)?|average(marks?)?|avg(marks?)?|(total)?(attendance|present|absent|working|school)(days?)?|जम्मा|कुल|प्रतिशत|email|photo|school|schoolname|exam|year|age|bloodgroup)$/;
+const NOT_SUBJECT = /^((grand|sub)?total(marks?|obtained)*\d*|(marks?)?obtained(marks?)?|fullmarks?|passmarks?|percent(age)?|per|gpa|cgpa|gradepoint|result|results|(class|section|overall)?(rank|position)(in(the)?(class|section))?(no)?|division|remarks?|sn|(s|sr|sl)?no|sr|sl|serial(no|number)?|id|(student|school|i?emis)(id|code|no|number)|i?emis|reg(d|n|istration)?(no|number)|address|district|gender|sex|parents?(name)?|guardians?(name)?|fathers?(name)?|mothers?(name)?|average(marks?)?|avg(marks?)?|(final|total|overall|letter)(grade|result|percent(age)?)|.*(c?gpa|gradepoints?|gradepointaverage)\d*|(total)?(attendance|present|absent|working|school)(days?)?|जम्मा|कुल|प्रतिशत|email|photo|school|schoolname|exam|year|age|bloodgroup|(admission|adm|enroll?ment)(no|number)|(school|monthly|tuition|exam)?fees?|ward(no|number)?|house(no|number)?|caste)$/;
 
 // Works out what each Excel column is. Subject names are kept exactly as written.
 export function detectColumns(headers, rows) {
